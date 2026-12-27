@@ -1,0 +1,518 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  TrendingUp,
+  TrendingDown,
+  AlertTriangle,
+  IndianRupee,
+  Plus,
+  Truck,
+  ReceiptIndianRupee,
+  ArrowUpRight,
+  Package,
+  MessageCircle,
+  Wallet,
+} from "lucide-react";
+import { Card } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { SalesChart } from "@/components/dashboard/SalesChart";
+import { PaymentModal } from "@/components/ledger/PaymentModal";
+import { QuickExpenseModal } from "@/components/expenses/QuickExpenseModal";
+import { formatDateIN, formatINR } from "@/lib/money";
+import { buildWhatsAppReminderText, buildWhatsAppUrl } from "@/lib/whatsapp";
+
+interface DashboardData {
+  kpis: {
+    totalRevenuePaise: number;
+    totalCollectedPaise: number;
+    totalStockPurchasesPaise: number;
+    totalOperationalExpensesPaise: number;
+    totalExpensesPaise: number;
+    netEarningsPaise: number;
+    pendingReceivablesPaise: number;
+    pendingPayablesPaise: number;
+    lowStockCount: number;
+    totalStockBags: number;
+    totalStockValuePaise: number;
+  };
+  lowStockProducts: any[];
+  stockOverview: any[];
+  recentInvoices: any[];
+  recentPurchases: any[];
+  topDebtors: any[];
+  chartSeries: { day: string; sales: number; expenses: number }[];
+}
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [shopName, setShopName] = useState("जैन एंटरप्राइजेज़");
+  const [loading, setLoading] = useState(true);
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [expenseModalOpen, setExpenseModalOpen] = useState(false);
+
+  const loadDashboard = useCallback(async () => {
+    try {
+      const [res, profRes] = await Promise.all([
+        fetch("/api/dashboard", { cache: "no-store" }),
+        fetch("/api/shop-profile", { cache: "no-store" }),
+      ]);
+      if (res.ok) {
+        const json = await res.json();
+        setData(json);
+      }
+      if (profRes.ok) {
+        const pJson = await profRes.json();
+        if (pJson.shopProfile?.name) setShopName(pJson.shopProfile.name);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDashboard();
+    const handler = () => loadDashboard();
+    const profileHandler = (ev: Event) => {
+      const custom = ev as CustomEvent<{ name?: string }>;
+      if (custom.detail?.name) setShopName(custom.detail.name);
+    };
+    window.addEventListener("atta-data-updated", handler);
+    window.addEventListener("atta-shop-profile-updated", profileHandler);
+    return () => {
+      window.removeEventListener("atta-data-updated", handler);
+      window.removeEventListener("atta-shop-profile-updated", profileHandler);
+    };
+  }, [loadDashboard]);
+
+  if (loading || !data) {
+    return (
+      <div className="space-y-4 animate-pulse">
+        <div className="h-36 rounded-[24px] bg-ledger-teal/20" />
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {[1, 2, 3, 4].map((n) => (
+            <div key={n} className="h-28 rounded-[20px] bg-ledger-surface" />
+          ))}
+        </div>
+        <div className="h-64 rounded-[20px] bg-ledger-surface" />
+      </div>
+    );
+  }
+
+  const { kpis } = data;
+
+  return (
+    <div className="space-y-5">
+      {/* Executive StoreLedger-Inspired Hero Card */}
+      <Card variant="teal" className="p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-white/80">
+              {formatDateIN(new Date())} · {shopName}
+            </p>
+            <div className="flex items-baseline gap-3 mt-1.5">
+              <h2 className="text-3xl sm:text-4xl font-extrabold tabular-nums tracking-tight">
+                {formatINR(kpis.totalRevenuePaise)}
+              </h2>
+              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/15 text-white">
+                Total Sales Revenue
+              </span>
+            </div>
+            <p className="text-xs text-white/80 mt-2">
+              Net Cash Earnings:{" "}
+              <span className="font-bold text-white">
+                {formatINR(kpis.netEarningsPaise, { showSign: true })}
+              </span>{" "}
+              · Godown Stock: {kpis.totalStockBags} bags (
+              {formatINR(kpis.totalStockValuePaise)})
+            </p>
+          </div>
+
+          {/* Quick Actions (One-tap buttons) */}
+          <div className="grid grid-cols-3 sm:flex gap-2">
+            <Link
+              href="/purchases/new"
+              className="flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-2.5 text-xs font-bold text-white transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Stock</span>
+            </Link>
+            <Link
+              href="/invoices/new"
+              className="flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-2xl bg-ledger-tealDark hover:bg-[#172554] border border-white/35 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm transition-colors"
+            >
+              <ReceiptIndianRupee className="w-4 h-4" />
+              <span>Create Invoice</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setPaymentModalOpen(true)}
+              className="flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-2xl bg-white text-ledger-teal hover:bg-ledger-surface px-3 py-2.5 text-xs font-bold shadow-sm transition-colors"
+            >
+              <IndianRupee className="w-4 h-4" />
+              <span>Record Pay</span>
+            </button>
+          </div>
+        </div>
+      </Card>
+
+      {/* 4 Core KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <Link href="/invoices" className="block">
+          <Card className="p-4 h-full hover:border-ledger-green/50 transition-colors">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-ledger-secondary">
+                Total Earnings
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-ledger-greenLight text-ledger-green flex items-center justify-center">
+                <TrendingUp className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold tabular-nums text-ledger-ink">
+              {formatINR(kpis.totalRevenuePaise)}
+            </p>
+            <p className="text-[11px] font-medium mt-1 text-ledger-green">
+              Collected: {formatINR(kpis.totalCollectedPaise)}
+            </p>
+          </Card>
+        </Link>
+
+        <Link href="/expenses" className="block">
+          <Card className="p-4 h-full hover:border-ledger-terracotta/50 transition-colors">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-ledger-secondary">
+                Total Expenses
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-ledger-terracottaLight text-ledger-terracotta flex items-center justify-center">
+                <TrendingDown className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold tabular-nums text-ledger-ink">
+              {formatINR(kpis.totalExpensesPaise)}
+            </p>
+            <p className="text-[11px] text-ledger-secondary mt-1 truncate">
+              Stock {formatINR(kpis.totalStockPurchasesPaise)} + Ops{" "}
+              {formatINR(kpis.totalOperationalExpensesPaise)}
+            </p>
+          </Card>
+        </Link>
+
+        <Link href="/ledger" className="block">
+          <Card className="p-4 h-full hover:border-ledger-terracotta/50 transition-colors">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-ledger-secondary">
+                Pending Udhaar
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-ledger-terracottaLight text-ledger-terracotta flex items-center justify-center">
+                <IndianRupee className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold tabular-nums text-ledger-terracotta">
+              {formatINR(kpis.pendingReceivablesPaise)}
+            </p>
+            <p className="text-[11px] text-ledger-secondary mt-1">
+              Mill Payable: {formatINR(kpis.pendingPayablesPaise)}
+            </p>
+          </Card>
+        </Link>
+
+        <Link href="/inventory" className="block">
+          <Card className="p-4 h-full hover:border-ledger-gold/60 transition-colors">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-ledger-secondary">
+                Low Stock Alerts
+              </span>
+              <div className="w-8 h-8 rounded-xl bg-ledger-goldLight text-ledger-gold flex items-center justify-center">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+            </div>
+            <p className="text-xl sm:text-2xl font-extrabold tabular-nums text-ledger-gold">
+              {kpis.lowStockCount}{" "}
+              <span className="text-sm font-semibold">Varieties</span>
+            </p>
+            <p className="text-[11px] text-ledger-secondary mt-1">
+              {kpis.totalStockBags} total bags in godown
+            </p>
+          </Card>
+        </Link>
+      </div>
+
+      {/* Quick Stock Overview */}
+      <Card className="p-4 sm:p-5">
+        <div className="flex items-center justify-between mb-3.5">
+          <div className="flex items-center gap-2">
+            <Package className="w-4.5 h-4.5 text-ledger-teal" />
+            <h3 className="text-base font-bold text-ledger-ink">
+              Quick Flour Stock Overview
+            </h3>
+          </div>
+          <Link
+            href="/inventory"
+            className="text-xs font-bold text-ledger-teal hover:underline inline-flex items-center gap-1"
+          >
+            Manage Stock <ArrowUpRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+          {data.stockOverview.map((prod) => {
+            const isOut = prod.currentStock <= 0;
+            const isLow = prod.currentStock <= prod.lowStockThreshold;
+            return (
+              <div
+                key={prod.id}
+                className={`rounded-2xl border p-3 transition-colors ${
+                  isOut
+                    ? "bg-ledger-terracottaLight/50 border-ledger-terracotta/30"
+                    : isLow
+                    ? "bg-ledger-goldLight/60 border-ledger-gold/30"
+                    : "bg-ledger-bg/50 border-ledger-borderLight"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-1.5">
+                  <p className="text-xs font-bold text-ledger-ink leading-snug line-clamp-2">
+                    {prod.name}
+                  </p>
+                  <Badge
+                    tone={isOut ? "terracotta" : isLow ? "gold" : "green"}
+                    className="shrink-0 px-1.5 py-0 text-[10px]"
+                  >
+                    {isOut ? "Out" : isLow ? "Low" : "OK"}
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-ledger-secondary mt-0.5">
+                  {prod.brand} · {prod.bagWeightKg}kg
+                </p>
+                <div className="flex items-baseline justify-between mt-2">
+                  <span className="text-lg font-extrabold tabular-nums text-ledger-ink">
+                    {prod.currentStock}{" "}
+                    <span className="text-[11px] font-medium text-ledger-secondary">
+                      bags
+                    </span>
+                  </span>
+                  <span className="text-xs font-bold tabular-nums text-ledger-teal">
+                    {formatINR(prod.sellingPricePaise)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      {/* Middle Section: Chart + Top Udhaar Debtors */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <Card className="lg:col-span-3 p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h3 className="text-base font-bold text-ledger-ink">
+                7-Day Sales vs. Purchases & Spend
+              </h3>
+              <p className="text-xs text-ledger-secondary">
+                Daily wholesale cashflow pulse
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setExpenseModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-ledger-border bg-ledger-bg px-2.5 py-1.5 text-xs font-semibold text-ledger-ink hover:bg-ledger-elevated"
+            >
+              <Wallet className="w-3.5 h-3.5 text-ledger-terracotta" />
+              + Expense
+            </button>
+          </div>
+          <SalesChart data={data.chartSeries} />
+        </Card>
+
+        <Card className="lg:col-span-2 p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <h3 className="text-base font-bold text-ledger-ink">
+                Shop Udhaar (Receivables)
+              </h3>
+              <p className="text-xs text-ledger-secondary">
+                Tap WhatsApp to send instant reminder
+              </p>
+            </div>
+            <Link
+              href="/ledger"
+              className="text-xs font-bold text-ledger-teal hover:underline"
+            >
+              Full Khata
+            </Link>
+          </div>
+
+          <div className="space-y-2.5">
+            {data.topDebtors.length === 0 ? (
+              <p className="text-xs text-ledger-secondary py-6 text-center">
+                All small shops are settled! 🎉
+              </p>
+            ) : (
+              data.topDebtors.map((party) => {
+                const waUrl = buildWhatsAppUrl(
+                  party.phone,
+                  buildWhatsAppReminderText({
+                    partyName: party.name,
+                    balancePaise: party.currentBalancePaise,
+                    partyType: "CUSTOMER",
+                    businessName: shopName,
+                  })
+                );
+                return (
+                  <div
+                    key={party.id}
+                    className="flex items-center justify-between gap-2 rounded-2xl border border-ledger-borderLight bg-white/70 p-3"
+                  >
+                    <Link
+                      href={`/ledger/${party.id}`}
+                      className="min-w-0 flex-1"
+                    >
+                      <p className="text-sm font-bold text-ledger-ink truncate">
+                        {party.name}
+                      </p>
+                      <p className="text-[11px] text-ledger-secondary">
+                        {party.phone || "No phone"}
+                      </p>
+                    </Link>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-extrabold tabular-nums text-ledger-terracotta">
+                        {formatINR(party.currentBalancePaise)}
+                      </span>
+                      <a
+                        href={waUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-full bg-ledger-greenLight border border-ledger-green/25 px-2.5 py-1 text-[11px] font-bold text-ledger-green hover:bg-ledger-green hover:text-white transition-colors"
+                        title="Send WhatsApp Reminder"
+                      >
+                        <MessageCircle className="w-3 h-3" />
+                        Remind
+                      </a>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </Card>
+      </div>
+
+      {/* Recent Bills & Mill Purchases */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <Card className="p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-base font-bold text-ledger-ink">
+              Recent Sales Invoices
+            </h3>
+            <Link
+              href="/invoices"
+              className="text-xs font-bold text-ledger-teal hover:underline"
+            >
+              All Bills
+            </Link>
+          </div>
+          <div className="space-y-2">
+            {data.recentInvoices.map((inv) => (
+              <button
+                key={inv.id}
+                type="button"
+                onClick={() => router.push(`/invoices/${inv.id}`)}
+                className="w-full flex items-center justify-between rounded-2xl border border-ledger-borderLight bg-white/70 p-3 text-left hover:border-ledger-teal/40 transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-ledger-ink truncate">
+                    {inv.customerName}
+                  </p>
+                  <p className="text-[11px] text-ledger-secondary">
+                    {inv.invoiceNumber} · {formatDateIN(inv.invoiceDate)}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="text-sm font-extrabold tabular-nums text-ledger-ink">
+                    {formatINR(inv.totalAmountPaise)}
+                  </p>
+                  <Badge
+                    tone={
+                      inv.paymentStatus === "PAID"
+                        ? "green"
+                        : inv.paymentStatus === "PARTIAL"
+                        ? "gold"
+                        : "terracotta"
+                    }
+                  >
+                    {inv.paymentStatus}
+                  </Badge>
+                </div>
+              </button>
+            ))}
+          </div>
+        </Card>
+
+        <Card className="p-4 sm:p-5">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <Truck className="w-4 h-4 text-ledger-teal" />
+              <h3 className="text-base font-bold text-ledger-ink">
+                Recent Mill Stock Purchases
+              </h3>
+            </div>
+            <Link
+              href="/purchases"
+              className="text-xs font-bold text-ledger-teal hover:underline"
+            >
+              All Purchases
+            </Link>
+          </div>
+          <div className="space-y-2">
+            {data.recentPurchases.map((pur) => (
+              <Link
+                key={pur.id}
+                href="/purchases"
+                className="flex items-center justify-between rounded-2xl border border-ledger-borderLight bg-white/70 p-3 hover:border-ledger-teal/40 transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-ledger-ink truncate">
+                    {pur.supplierName}
+                  </p>
+                  <p className="text-[11px] text-ledger-secondary">
+                    {pur.invoiceNumber} · {formatDateIN(pur.purchaseDate)}
+                  </p>
+                </div>
+                <div className="text-right shrink-0">
+                  <p className="text-sm font-extrabold tabular-nums text-ledger-ink">
+                    {formatINR(pur.totalAmountPaise)}
+                  </p>
+                  <Badge
+                    tone={
+                      pur.paymentStatus === "PAID"
+                        ? "green"
+                        : pur.paymentStatus === "PARTIAL"
+                        ? "gold"
+                        : "terracotta"
+                    }
+                  >
+                    {pur.paymentStatus}
+                  </Badge>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      <PaymentModal
+        open={paymentModalOpen}
+        onClose={() => setPaymentModalOpen(false)}
+        onSuccess={loadDashboard}
+      />
+      <QuickExpenseModal
+        open={expenseModalOpen}
+        onClose={() => setExpenseModalOpen(false)}
+        onSuccess={loadDashboard}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,42 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-parchment: #efebe1;
+  --surface-ivory: #fbf8f1;
+  --surface-elevated: #e8e2d6;
+  --border-stone: #dcd4c5;
+  --ink-primary: #161b18;
+  --teal-brand: #1d4ed8;
+  --green-action: #2e7d52;
+  --terracotta-due: #ba482c;
+}
+
+html,
+body {
+  background-color: var(--bg-parchment);
+  color: var(--ink-primary);
+  font-family: var(--font-outfit), "Outfit", system-ui, -apple-system, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-area {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+}
+

@@ -1,0 +1,16 @@
+# Never upload local database, uploads, build cache, or secrets
+.data
+.data/
+.env
+.env.*
+!.env.example
+node_modules
+.next
+out
+build
+coverage
+.vercel
+.git
+*.tsbuildinfo
+next-env.d.ts
+
