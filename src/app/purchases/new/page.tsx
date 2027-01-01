@@ -18,6 +18,11 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 import { formatBytes, uploadCompressedImage } from "@/lib/image-compress";
 import { isOwnBusinessSupplier } from "@/lib/supplier";
+import {
+  applyDamagedStock,
+  formatDamagedSummary,
+  getBagsPerKatta,
+} from "@/lib/units";
 
 interface Product {
   id: number;
@@ -27,6 +32,8 @@ interface Product {
   currentStock: number;
   totalStock?: number;
   looseBagsSold?: number;
+  damagedKatta?: number;
+  damagedBags?: number;
   purchasePricePaise: number;
 }
 
@@ -46,6 +53,9 @@ interface LineItemDraft {
   initialStock: string;
   quantity: string;
   rateRupees: string;
+  hasDamages: boolean;
+  damagedUnit: "KATTA" | "BAG";
+  damagedQuantity: string;
 }
 
 function NewPurchaseContent() {
@@ -95,6 +105,9 @@ function NewPurchaseContent() {
       initialStock: "0",
       quantity: "10",
       rateRupees: "",
+      hasDamages: false,
+      damagedUnit: "KATTA",
+      damagedQuantity: "",
     },
   ]);
 
@@ -181,6 +194,9 @@ function NewPurchaseContent() {
         initialStock: "0",
         quantity: "10",
         rateRupees: "",
+        hasDamages: false,
+        damagedUnit: "KATTA",
+        damagedQuantity: "",
       },
     ]);
   };
@@ -266,21 +282,28 @@ function NewPurchaseContent() {
 
     const validItems = items
       .filter((r) => hasValidRowProduct(r) && Number(r.quantity) > 0)
-      .map((r) => ({
-        productId: r.useCustomFlour ? null : Number(r.productId),
-        productName: r.useCustomFlour ? r.customName.trim() : undefined,
-        brand: r.useCustomFlour
-          ? r.customBrand.trim() || "Mill Fresh"
-          : undefined,
-        bagWeightKg: r.useCustomFlour
-          ? Math.max(1, Math.round(Number(r.bagWeightKg) || 50))
-          : undefined,
-        initialStock: r.useCustomFlour
-          ? Math.max(0, Math.round(Number(r.initialStock) || 0))
-          : undefined,
-        quantity: Math.round(Number(r.quantity)),
-        ratePaise: rupeesToPaise(r.rateRupees),
-      }));
+      .map((r) => {
+        const dmgQty = r.hasDamages
+          ? Math.max(0, Math.round(Number(r.damagedQuantity) || 0))
+          : 0;
+        return {
+          productId: r.useCustomFlour ? null : Number(r.productId),
+          productName: r.useCustomFlour ? r.customName.trim() : undefined,
+          brand: r.useCustomFlour
+            ? r.customBrand.trim() || "Mill Fresh"
+            : undefined,
+          bagWeightKg: r.useCustomFlour
+            ? Math.max(1, Math.round(Number(r.bagWeightKg) || 50))
+            : undefined,
+          initialStock: r.useCustomFlour
+            ? Math.max(0, Math.round(Number(r.initialStock) || 0))
+            : undefined,
+          quantity: Math.round(Number(r.quantity)),
+          damagedUnit: dmgQty > 0 ? r.damagedUnit : "KATTA",
+          damagedQuantity: dmgQty,
+          ratePaise: rupeesToPaise(r.rateRupees),
+        };
+      });
 
     if (!imageUrl && validItems.length === 0) {
       showToast({
@@ -639,7 +662,28 @@ function NewPurchaseContent() {
                     selectedProd.totalStock || selectedProd.currentStock
                   )
                 : initQty;
-              const newCurrentStock = initQty + addQty;
+              const weightKg = selectedProd
+                ? selectedProd.bagWeightKg
+                : Math.max(1, Math.round(Number(row.bagWeightKg) || 50));
+              const perKatta = getBagsPerKatta(weightKg);
+              const dmgQty = row.hasDamages
+                ? Math.max(0, Math.round(Number(row.damagedQuantity) || 0))
+                : 0;
+              const dmgPreview = applyDamagedStock({
+                currentStockKatta: initQty + addQty,
+                damagedKatta: selectedProd?.damagedKatta || 0,
+                damagedBags: selectedProd?.damagedBags || 0,
+                bagWeightKg: weightKg,
+                unit: row.damagedUnit,
+                quantity: dmgQty,
+              });
+              const existingDmgText = selectedProd
+                ? formatDamagedSummary(
+                    selectedProd.damagedKatta,
+                    selectedProd.damagedBags
+                  )
+                : "";
+              const newCurrentStock = dmgPreview.nextStockKatta;
               const newTotalStock = prevTotal + addQty;
               const rowTotal = hasValidRowProduct(row)
                 ? addQty * rupeesToPaise(row.rateRupees)
@@ -783,6 +827,102 @@ function NewPurchaseContent() {
                     </div>
                   </div>
 
+                  {/* Damages Checkbox & Katta/Bag Input */}
+                  <div className="space-y-2 pt-2 border-t border-ledger-borderLight/70">
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={row.hasDamages}
+                        onChange={(e) =>
+                          updateLine(row.key, {
+                            hasDamages: e.target.checked,
+                            damagedQuantity: e.target.checked
+                              ? row.damagedQuantity || "1"
+                              : "",
+                          })
+                        }
+                        className="w-4 h-4 rounded accent-ledger-terracotta"
+                      />
+                      <span className="text-xs font-bold text-ledger-ink">
+                        Damages
+                      </span>
+                      <span className="text-[11px] text-ledger-secondary">
+                        (Mark damaged katta or bags from this stock)
+                      </span>
+                    </label>
+
+                    {row.hasDamages && (
+                      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 rounded-xl border border-ledger-terracotta/30 bg-ledger-terracottaLight/60 p-2.5">
+                        <div className="inline-flex rounded-lg border border-ledger-terracotta/30 bg-white p-0.5 shrink-0 self-start">
+                          {(["KATTA", "BAG"] as const).map((unit) => (
+                            <button
+                              key={unit}
+                              type="button"
+                              onClick={() =>
+                                updateLine(row.key, { damagedUnit: unit })
+                              }
+                              className={`px-3 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                                row.damagedUnit === unit
+                                  ? "bg-ledger-terracotta text-white"
+                                  : "text-ledger-secondary hover:text-ledger-ink"
+                              }`}
+                            >
+                              {unit === "KATTA" ? "Katta" : "Bag"}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <label className="text-[11px] font-semibold text-ledger-ink shrink-0">
+                            Damaged{" "}
+                            {row.damagedUnit === "KATTA" ? "Katta" : "Bags"}:
+                          </label>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min="1"
+                            value={row.damagedQuantity}
+                            onChange={(e) =>
+                              updateLine(row.key, {
+                                damagedQuantity: e.target.value,
+                              })
+                            }
+                            placeholder="1"
+                            className="w-20 rounded-lg border border-ledger-terracotta/40 bg-white px-2.5 py-1.5 text-xs font-bold tabular-nums text-center focus:outline-none focus:ring-2 focus:ring-ledger-terracotta"
+                          />
+                        </div>
+
+                        <p className="text-[11px] text-ledger-terracotta font-semibold sm:ml-auto">
+                          {dmgQty > 0 ? (
+                            row.damagedUnit === "KATTA" ? (
+                              perKatta > 1 ? (
+                                <>
+                                  {dmgQty} katta →{" "}
+                                  <strong>
+                                    +{dmgPreview.movedToLooseBags} loose bags
+                                  </strong>{" "}
+                                  (Retail sellable)
+                                </>
+                              ) : (
+                                <>
+                                  {dmgQty} katta unsellable (kept in total
+                                  stock)
+                                </>
+                              )
+                            ) : (
+                              <>
+                                {dmgQty} {dmgQty === 1 ? "bag" : "bags"}{" "}
+                                unsellable (kept in total stock)
+                              </>
+                            )
+                          ) : (
+                            "Enter damaged qty"
+                          )}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
                   {/* Individual Current Stock / Total Stock field */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-ledger-borderLight/70 text-[11px]">
                     {row.useCustomFlour ? (
@@ -804,7 +944,7 @@ function NewPurchaseContent() {
                         <span className="text-ledger-muted">katta</span>
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-ledger-secondary">
                           Current / Total Stock:
                         </span>
@@ -813,6 +953,11 @@ function NewPurchaseContent() {
                             ? `${selectedProd.currentStock} / ${prevTotal} katta`
                             : "—"}
                         </span>
+                        {existingDmgText && (
+                          <span className="rounded-md bg-ledger-terracottaLight px-1.5 py-0.5 text-[10px] font-bold text-ledger-terracotta">
+                            Dmg: {existingDmgText}
+                          </span>
+                        )}
                       </div>
                     )}
 

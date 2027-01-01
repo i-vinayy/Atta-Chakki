@@ -1,6 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { parties, payments, products, purchaseItems, purchases } from "@/db/schema";
 import { isOwnBusinessSupplier } from "./supplier";
+import { applyDamagedStock } from "./units";
 
 export interface PurchaseLineInput {
   productId?: number | null;
@@ -9,6 +10,8 @@ export interface PurchaseLineInput {
   bagWeightKg?: number;
   initialStock?: number;
   quantity: number;
+  damagedUnit?: "KATTA" | "BAG";
+  damagedQuantity?: number;
   ratePaise: number;
 }
 
@@ -287,6 +290,14 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
       const qty = Math.max(0, Math.round(Number(item.quantity) || 0));
       const rate = Math.max(0, Math.round(Number(item.ratePaise) || 0));
       const initialStock = Math.max(0, Math.round(Number(item.initialStock) || 0));
+      const damagedUnit: "KATTA" | "BAG" =
+        String(item.damagedUnit || "KATTA").toUpperCase() === "BAG"
+          ? "BAG"
+          : "KATTA";
+      const damagedQty = Math.max(
+        0,
+        Math.round(Number(item.damagedQuantity) || 0)
+      );
       if (qty <= 0) continue;
 
       let productName = String(item.productName || "").trim();
@@ -302,14 +313,24 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
         if (prod) {
           productName = productName || prod.name;
           bagWeightKg = prod.bagWeightKg;
-          const nextCurrent = prod.currentStock + qty;
           const prevTotal = Math.max(prod.totalStock || 0, prod.currentStock);
-          const nextTotal = prevTotal + qty;
+          const dmgRes = applyDamagedStock({
+            currentStockKatta: prod.currentStock + qty,
+            looseBagsAvailable: prod.looseBagsAvailable || 0,
+            damagedKatta: prod.damagedKatta || 0,
+            damagedBags: prod.damagedBags || 0,
+            bagWeightKg: prod.bagWeightKg,
+            unit: damagedUnit,
+            quantity: damagedQty,
+          });
           await tx
             .update(products)
             .set({
-              currentStock: nextCurrent,
-              totalStock: nextTotal,
+              currentStock: dmgRes.nextStockKatta,
+              totalStock: prevTotal + qty,
+              looseBagsAvailable: dmgRes.nextLooseBagsAvailable,
+              damagedKatta: dmgRes.nextDamagedKatta,
+              damagedBags: dmgRes.nextDamagedBags,
               purchasePricePaise: rate > 0 ? rate : prod.purchasePricePaise,
               updatedAt: new Date(),
             })
@@ -337,17 +358,27 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
         if (matchedProd) {
           prodId = matchedProd.id;
           productName = matchedProd.name;
-          const nextCurrent = matchedProd.currentStock + qty;
           const prevTotal = Math.max(
             matchedProd.totalStock || 0,
             matchedProd.currentStock
           );
-          const nextTotal = prevTotal + qty;
+          const dmgRes = applyDamagedStock({
+            currentStockKatta: matchedProd.currentStock + qty,
+            looseBagsAvailable: matchedProd.looseBagsAvailable || 0,
+            damagedKatta: matchedProd.damagedKatta || 0,
+            damagedBags: matchedProd.damagedBags || 0,
+            bagWeightKg: matchedProd.bagWeightKg,
+            unit: damagedUnit,
+            quantity: damagedQty,
+          });
           const [updatedProd] = await tx
             .update(products)
             .set({
-              currentStock: nextCurrent,
-              totalStock: nextTotal,
+              currentStock: dmgRes.nextStockKatta,
+              totalStock: prevTotal + qty,
+              looseBagsAvailable: dmgRes.nextLooseBagsAvailable,
+              damagedKatta: dmgRes.nextDamagedKatta,
+              damagedBags: dmgRes.nextDamagedBags,
               purchasePricePaise:
                 rate > 0 ? rate : matchedProd.purchasePricePaise,
               updatedAt: new Date(),
@@ -357,6 +388,15 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
           createdProductsByKey.set(key, updatedProd);
         } else {
           const startingStock = initialStock + qty;
+          const dmgRes = applyDamagedStock({
+            currentStockKatta: startingStock,
+            looseBagsAvailable: 0,
+            damagedKatta: 0,
+            damagedBags: 0,
+            bagWeightKg,
+            unit: damagedUnit,
+            quantity: damagedQty,
+          });
           const [newProd] = await tx
             .insert(products)
             .values({
@@ -364,9 +404,12 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
               brand,
               bagWeightKg,
               unitLabel: `${bagWeightKg}kg Katta`,
-              currentStock: startingStock,
+              currentStock: dmgRes.nextStockKatta,
               totalStock: startingStock,
               looseBagsSold: 0,
+              looseBagsAvailable: dmgRes.nextLooseBagsAvailable,
+              damagedKatta: dmgRes.nextDamagedKatta,
+              damagedBags: dmgRes.nextDamagedBags,
               purchasePricePaise: rate,
               sellingPricePaise: rate,
               lowStockThreshold: 10,
@@ -378,26 +421,41 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
         }
       }
 
-      // Merge matching item row (same product & same rate) when merging into an existing mill entry
+      // Merge matching item row (same product, same rate, compatible damaged unit)
       const matchingRow = merged
-        ? existingPurchaseItems.find(
-            (row: typeof purchaseItems.$inferSelect) =>
+        ? existingPurchaseItems.find((row: typeof purchaseItems.$inferSelect) => {
+            const sameProd =
               ((prodId && row.productId === prodId) ||
                 row.productName.trim().toLowerCase() ===
                   (productName || "Wheat Flour").toLowerCase()) &&
               row.bagWeightKg === bagWeightKg &&
-              row.ratePaise === rate
-          )
+              row.ratePaise === rate;
+            if (!sameProd) return false;
+            const rowDmgQty = row.damagedQuantity || 0;
+            if (rowDmgQty === 0 || damagedQty === 0) return true;
+            return (
+              String(row.damagedUnit || "KATTA").toUpperCase() === damagedUnit
+            );
+          })
         : undefined;
 
       if (matchingRow) {
         const nextQty = matchingRow.quantity + qty;
         const nextLineTotal = matchingRow.totalPaise + qty * rate;
+        const nextDmgQty = (matchingRow.damagedQuantity || 0) + damagedQty;
+        const nextDmgUnit =
+          damagedQty > 0
+            ? damagedUnit
+            : String(matchingRow.damagedUnit || "KATTA").toUpperCase() === "BAG"
+              ? "BAG"
+              : "KATTA";
         const [updatedRow] = await tx
           .update(purchaseItems)
           .set({
             quantity: nextQty,
             totalPaise: nextLineTotal,
+            damagedUnit: nextDmgUnit,
+            damagedQuantity: nextDmgQty,
           })
           .where(eq(purchaseItems.id, matchingRow.id))
           .returning();
@@ -414,6 +472,8 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
             productName: productName || "Wheat Flour",
             bagWeightKg,
             quantity: qty,
+            damagedUnit,
+            damagedQuantity: damagedQty,
             ratePaise: rate,
             totalPaise: qty * rate,
           })

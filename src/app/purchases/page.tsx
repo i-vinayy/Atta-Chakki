@@ -223,6 +223,18 @@ export default function PurchasesPage() {
                       <span className="text-ledger-secondary">
                         × {it.quantity} katta @ {formatINR(it.ratePaise)}
                       </span>
+                      {(it.damagedQuantity || 0) > 0 && (
+                        <span className="rounded-md bg-ledger-terracottaLight px-1.5 py-0.5 text-[10px] font-bold text-ledger-terracotta">
+                          {it.damagedQuantity}{" "}
+                          {String(it.damagedUnit || "KATTA").toUpperCase() ===
+                          "BAG"
+                            ? it.damagedQuantity === 1
+                              ? "bag"
+                              : "bags"
+                            : "katta"}{" "}
+                          dmg
+                        </span>
+                      )}
                     </div>
                   ))}
                 </div>

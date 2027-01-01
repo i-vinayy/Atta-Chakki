@@ -15,6 +15,9 @@ export async function runSchemaBootstrap(execSql: (sql: string) => Promise<void>
       current_stock INTEGER NOT NULL DEFAULT 0,
       total_stock INTEGER NOT NULL DEFAULT 0,
       loose_bags_sold INTEGER NOT NULL DEFAULT 0,
+      loose_bags_available INTEGER NOT NULL DEFAULT 0,
+      damaged_katta INTEGER NOT NULL DEFAULT 0,
+      damaged_bags INTEGER NOT NULL DEFAULT 0,
       purchase_price_paise INTEGER NOT NULL DEFAULT 0,
       selling_price_paise INTEGER NOT NULL DEFAULT 0,
       low_stock_threshold INTEGER NOT NULL DEFAULT 10,
@@ -61,6 +64,8 @@ export async function runSchemaBootstrap(execSql: (sql: string) => Promise<void>
       product_name TEXT NOT NULL,
       bag_weight_kg INTEGER NOT NULL DEFAULT 50,
       quantity INTEGER NOT NULL DEFAULT 0,
+      damaged_unit TEXT NOT NULL DEFAULT 'KATTA',
+      damaged_quantity INTEGER NOT NULL DEFAULT 0,
       rate_paise INTEGER NOT NULL DEFAULT 0,
       total_paise INTEGER NOT NULL DEFAULT 0
     );
@@ -139,9 +144,20 @@ export async function runSchemaBootstrap(execSql: (sql: string) => Promise<void>
       ADD COLUMN IF NOT EXISTS total_stock INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE products_atta_chakki
       ADD COLUMN IF NOT EXISTS loose_bags_sold INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE products_atta_chakki
+      ADD COLUMN IF NOT EXISTS loose_bags_available INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE products_atta_chakki
+      ADD COLUMN IF NOT EXISTS damaged_katta INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE products_atta_chakki
+      ADD COLUMN IF NOT EXISTS damaged_bags INTEGER NOT NULL DEFAULT 0;
     UPDATE products_atta_chakki
       SET total_stock = current_stock
       WHERE total_stock = 0 AND current_stock > 0;
+
+    ALTER TABLE purchase_items_atta_chakki
+      ADD COLUMN IF NOT EXISTS damaged_unit TEXT NOT NULL DEFAULT 'KATTA';
+    ALTER TABLE purchase_items_atta_chakki
+      ADD COLUMN IF NOT EXISTS damaged_quantity INTEGER NOT NULL DEFAULT 0;
 
     ALTER TABLE sales_invoices_atta_chakki
       ADD COLUMN IF NOT EXISTS sale_type TEXT NOT NULL DEFAULT 'WHOLESALE';

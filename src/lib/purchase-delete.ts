@@ -6,6 +6,7 @@ import {
   purchaseItems,
   purchases,
 } from "@/db/schema";
+import { reverseDamagedStock } from "./units";
 
 export interface DeletedPurchaseSummary {
   id: number;
@@ -19,8 +20,9 @@ export interface DeletedPurchaseSummary {
 
 /**
  * Deletes a mill purchase entry inside a single transaction while reversing
- * its flour stock additions, removing linked upfront purchase payments, and
- * updating the supplier's Khata payable balance (preserving separate LEDGER payments).
+ * its flour stock additions (and any damaged stock recorded on it), removing
+ * linked upfront purchase payments, and updating the supplier's Khata payable
+ * balance (preserving separate LEDGER payments).
  */
 export async function deletePurchaseEntry(
   db: any,
@@ -41,36 +43,84 @@ export async function deletePurchaseEntry(
       .from(purchaseItems)
       .where(eq(purchaseItems.purchaseId, purchaseId));
 
-    const qtyByProduct = new Map<number, number>();
-    for (const item of items) {
-      if (item.productId && item.quantity > 0) {
-        qtyByProduct.set(
-          item.productId,
-          (qtyByProduct.get(item.productId) || 0) + item.quantity
-        );
-      }
-    }
+    const productIds: number[] = Array.from(
+      new Set(
+        items
+          .map((item: typeof purchaseItems.$inferSelect) => item.productId)
+          .filter((id: number | null): id is number => Boolean(id))
+      )
+    );
 
-    const productIds = Array.from(qtyByProduct.keys());
     if (productIds.length > 0) {
       const affectedProducts = await tx
         .select()
         .from(products)
         .where(inArray(products.id, productIds));
 
+      const prodMap = new Map<number, typeof products.$inferSelect>();
       for (const prod of affectedProducts) {
-        const deductQty = qtyByProduct.get(prod.id) || 0;
-        const nextStock = Math.max(0, prod.currentStock - deductQty);
-        const prevTotal = Math.max(prod.totalStock || 0, prod.currentStock);
-        const nextTotal = Math.max(nextStock, prevTotal - deductQty);
+        prodMap.set(prod.id, prod);
+      }
+
+      for (const item of items) {
+        if (!item.productId) continue;
+        const prod = prodMap.get(item.productId);
+        if (!prod) continue;
+
+        let nextStock = prod.currentStock;
+        let nextTotal = Math.max(prod.totalStock || 0, prod.currentStock);
+        let nextLooseAvail = prod.looseBagsAvailable || 0;
+        let nextDmgKatta = prod.damagedKatta || 0;
+        let nextDmgBags = prod.damagedBags || 0;
+
+        // First reverse damaged stock so currentStock reflects full old addition
+        const dmgQty = Math.max(0, Math.round(Number(item.damagedQuantity) || 0));
+        if (dmgQty > 0) {
+          const dmgUnit: "KATTA" | "BAG" =
+            String(item.damagedUnit || "KATTA").toUpperCase() === "BAG"
+              ? "BAG"
+              : "KATTA";
+          const rev = reverseDamagedStock({
+            currentStockKatta: nextStock,
+            looseBagsAvailable: nextLooseAvail,
+            damagedKatta: nextDmgKatta,
+            damagedBags: nextDmgBags,
+            bagWeightKg: prod.bagWeightKg,
+            unit: dmgUnit,
+            quantity: dmgQty,
+          });
+          nextStock = rev.nextStockKatta;
+          nextLooseAvail = rev.nextLooseBagsAvailable;
+          nextDmgKatta = rev.nextDamagedKatta;
+          nextDmgBags = rev.nextDamagedBags;
+        }
+
+        const deductQty = Math.max(0, Math.round(Number(item.quantity) || 0));
+        nextStock = Math.max(0, nextStock - deductQty);
+        nextTotal = Math.max(nextStock, nextTotal - deductQty);
+
+        prodMap.set(prod.id, {
+          ...prod,
+          currentStock: nextStock,
+          totalStock: nextTotal,
+          looseBagsAvailable: nextLooseAvail,
+          damagedKatta: nextDmgKatta,
+          damagedBags: nextDmgBags,
+        });
+      }
+
+      for (const updatedProd of prodMap.values()) {
         await tx
           .update(products)
           .set({
-            currentStock: nextStock,
-            totalStock: nextTotal,
+            currentStock: updatedProd.currentStock,
+            totalStock: updatedProd.totalStock,
+            looseBagsAvailable: updatedProd.looseBagsAvailable,
+            damagedKatta: updatedProd.damagedKatta,
+            damagedBags: updatedProd.damagedBags,
             updatedAt: new Date(),
           })
-          .where(eq(products.id, prod.id));
+          .where(eq(products.id, updatedProd.id));
       }
     }
 
@@ -136,4 +186,3 @@ export async function deletePurchaseEntry(
     };
   });
 }
-

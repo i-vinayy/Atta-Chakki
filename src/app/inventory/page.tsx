@@ -27,6 +27,9 @@ interface Product {
   currentStock: number;
   totalStock?: number;
   looseBagsSold?: number;
+  looseBagsAvailable?: number;
+  damagedKatta?: number;
+  damagedBags?: number;
   purchasePricePaise: number;
   sellingPricePaise: number;
   lowStockThreshold: number;
@@ -374,9 +377,27 @@ export default function InventoryPage() {
                         katta
                       </span>
                     </p>
+                    {(p.looseBagsAvailable || 0) > 0 && (
+                      <p className="text-[10px] font-semibold text-ledger-teal">
+                        Loose ready: {p.looseBagsAvailable} bags
+                      </p>
+                    )}
                     {perKatta > 1 && looseSold > 0 && (
                       <p className="text-[10px] font-semibold text-ledger-gold">
                         Loose sold: {looseSold}/{perKatta} bags
+                      </p>
+                    )}
+                    {(p.damagedKatta || 0) > 0 && (
+                      <p className="text-[10px] font-bold text-ledger-terracotta">
+                        {perKatta > 1
+                          ? `Dmg Katta → Loose: ${p.damagedKatta}`
+                          : `Unsellable: ${p.damagedKatta} katta`}
+                      </p>
+                    )}
+                    {(p.damagedBags || 0) > 0 && (
+                      <p className="text-[10px] font-bold text-ledger-terracotta">
+                        Unsellable: {p.damagedBags}{" "}
+                        {p.damagedBags === 1 ? "bag" : "bags"}
                       </p>
                     )}
                   </div>

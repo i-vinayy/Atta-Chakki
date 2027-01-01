@@ -21,6 +21,8 @@ export interface PurchaseItemRecord {
   productName: string;
   bagWeightKg: number;
   quantity: number;
+  damagedUnit?: string;
+  damagedQuantity?: number;
   ratePaise: number;
   totalPaise: number;
 }
@@ -123,6 +125,18 @@ export function PurchaseDetailModal({
                         <p className="text-[11px] text-ledger-secondary">
                           {it.bagWeightKg}kg · {it.quantity} katta @{" "}
                           {formatINR(it.ratePaise)}
+                          {(it.damagedQuantity || 0) > 0 && (
+                            <span className="ml-1.5 font-bold text-ledger-terracotta">
+                              · {it.damagedQuantity}{" "}
+                              {String(it.damagedUnit || "KATTA").toUpperCase() ===
+                              "BAG"
+                                ? it.damagedQuantity === 1
+                                  ? "bag"
+                                  : "bags"
+                                : "katta"}{" "}
+                              damaged
+                            </span>
+                          )}
                         </p>
                       </div>
                     </div>

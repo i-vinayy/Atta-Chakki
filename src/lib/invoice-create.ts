@@ -9,6 +9,8 @@ import {
 import {
   applyRetailBagDeduction,
   getBagsPerKatta,
+  getSellableKatta,
+  getTotalAvailableBags,
   isRetailInvoice,
 } from "./units";
 
@@ -195,9 +197,25 @@ export async function createSalesInvoiceEntry(
           bagsPerKatta = getBagsPerKatta(prod.bagWeightKg);
 
           if (unitType === "BAG") {
+            const availBags = getTotalAvailableBags(
+              prod.currentStock,
+              prod.bagWeightKg,
+              prod.looseBagsSold || 0,
+              prod.damagedBags || 0,
+              prod.looseBagsAvailable || 0
+            );
+            if (
+              ((prod.damagedBags || 0) > 0 || (prod.damagedKatta || 0) > 0) &&
+              qty > availBags
+            ) {
+              throw new Error(
+                `Only ${availBags} sellable bag(s) of ${prod.name} available (damaged stock cannot be sold)`
+              );
+            }
             const deduction = applyRetailBagDeduction({
               currentStockKatta: prod.currentStock,
               looseBagsSold: prod.looseBagsSold || 0,
+              looseBagsAvailable: prod.looseBagsAvailable || 0,
               bagWeightKg: prod.bagWeightKg,
               bagsSold: qty,
             });
@@ -206,10 +224,24 @@ export async function createSalesInvoiceEntry(
               .set({
                 currentStock: deduction.nextStockKatta,
                 looseBagsSold: deduction.nextLooseBagsSold,
+                looseBagsAvailable: deduction.nextLooseBagsAvailable,
                 updatedAt: new Date(),
               })
               .where(eq(products.id, prod.id));
           } else {
+            const sellableKatta = getSellableKatta(
+              prod.currentStock,
+              prod.bagWeightKg,
+              prod.damagedBags || 0
+            );
+            if (
+              ((prod.damagedBags || 0) > 0 || (prod.damagedKatta || 0) > 0) &&
+              qty > sellableKatta
+            ) {
+              throw new Error(
+                `Only ${sellableKatta} sealed katta of ${prod.name} available (damaged stock cannot be sold as katta)`
+              );
+            }
             const nextStock = Math.max(0, prod.currentStock - qty);
             await tx
               .update(products)
