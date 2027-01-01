@@ -61,10 +61,13 @@ export async function deletePurchaseEntry(
       for (const prod of affectedProducts) {
         const deductQty = qtyByProduct.get(prod.id) || 0;
         const nextStock = Math.max(0, prod.currentStock - deductQty);
+        const prevTotal = Math.max(prod.totalStock || 0, prod.currentStock);
+        const nextTotal = Math.max(nextStock, prevTotal - deductQty);
         await tx
           .update(products)
           .set({
             currentStock: nextStock,
+            totalStock: nextTotal,
             updatedAt: new Date(),
           })
           .where(eq(products.id, prod.id));

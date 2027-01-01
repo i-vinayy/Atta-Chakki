@@ -15,18 +15,23 @@ import {
   Package,
   MessageCircle,
   Wallet,
+  Store,
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { SalesChart } from "@/components/dashboard/SalesChart";
-import { PaymentModal } from "@/components/ledger/PaymentModal";
 import { QuickExpenseModal } from "@/components/expenses/QuickExpenseModal";
 import { formatDateIN, formatINR } from "@/lib/money";
 import { buildWhatsAppReminderText, buildWhatsAppUrl } from "@/lib/whatsapp";
+import { getBagsPerKatta } from "@/lib/units";
 
 interface DashboardData {
   kpis: {
     totalRevenuePaise: number;
+    wholesaleRevenuePaise?: number;
+    retailRevenuePaise?: number;
+    wholesaleCount?: number;
+    retailCount?: number;
     totalCollectedPaise: number;
     totalStockPurchasesPaise: number;
     totalOperationalExpensesPaise: number;
@@ -51,7 +56,6 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [shopName, setShopName] = useState("जैन एंटरप्राइजेज़");
   const [loading, setLoading] = useState(true);
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
 
   const loadDashboard = useCallback(async () => {
@@ -126,7 +130,7 @@ export default function DashboardPage() {
               <span className="font-bold text-white">
                 {formatINR(kpis.netEarningsPaise, { showSign: true })}
               </span>{" "}
-              · Godown Stock: {kpis.totalStockBags} bags (
+              · Godown Stock: {kpis.totalStockBags} katta (
               {formatINR(kpis.totalStockValuePaise)})
             </p>
           </div>
@@ -147,14 +151,13 @@ export default function DashboardPage() {
               <ReceiptIndianRupee className="w-4 h-4" />
               <span>Create Invoice</span>
             </Link>
-            <button
-              type="button"
-              onClick={() => setPaymentModalOpen(true)}
+            <Link
+              href="/retail"
               className="flex flex-col sm:flex-row items-center justify-center gap-1.5 rounded-2xl bg-white text-ledger-teal hover:bg-ledger-surface px-3 py-2.5 text-xs font-bold shadow-sm transition-colors"
             >
-              <IndianRupee className="w-4 h-4" />
-              <span>Record Pay</span>
-            </button>
+              <Store className="w-4 h-4" />
+              <span>Retail</span>
+            </Link>
           </div>
         </div>
       </Card>
@@ -177,6 +180,12 @@ export default function DashboardPage() {
             <p className="text-[11px] font-medium mt-1 text-ledger-green">
               Collected: {formatINR(kpis.totalCollectedPaise)}
             </p>
+            {(kpis.retailRevenuePaise ?? 0) > 0 && (
+              <p className="text-[10px] text-ledger-secondary mt-0.5 truncate">
+                Wholesale {formatINR(kpis.wholesaleRevenuePaise ?? 0)} · Retail{" "}
+                {formatINR(kpis.retailRevenuePaise ?? 0)}
+              </p>
+            )}
           </Card>
         </Link>
 
@@ -423,9 +432,16 @@ export default function DashboardPage() {
                 className="w-full flex items-center justify-between rounded-2xl border border-ledger-borderLight bg-white/70 p-3 text-left hover:border-ledger-teal/40 transition-colors"
               >
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-ledger-ink truncate">
-                    {inv.customerName}
-                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-sm font-bold text-ledger-ink truncate">
+                      {inv.customerName}
+                    </p>
+                    {inv.saleType === "RETAIL" && (
+                      <Badge tone="teal" className="px-1.5 py-0 text-[9px]">
+                        Retail
+                      </Badge>
+                    )}
+                  </div>
                   <p className="text-[11px] text-ledger-secondary">
                     {inv.invoiceNumber} · {formatDateIN(inv.invoiceDate)}
                   </p>
@@ -503,11 +519,6 @@ export default function DashboardPage() {
         </Card>
       </div>
 
-      <PaymentModal
-        open={paymentModalOpen}
-        onClose={() => setPaymentModalOpen(false)}
-        onSuccess={loadDashboard}
-      />
       <QuickExpenseModal
         open={expenseModalOpen}
         onClose={() => setExpenseModalOpen(false)}

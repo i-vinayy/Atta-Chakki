@@ -410,7 +410,7 @@ export default function NewInvoicePage() {
         <Card className="p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-ledger-ink">
-              2. Flour Items & Bags
+              2. Flour Items & Katta
             </h2>
             <button
               type="button"
@@ -481,7 +481,7 @@ export default function NewInvoicePage() {
                         </option>
                         {products.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.name} ({p.currentStock} in stock)
+                            {p.name} ({p.currentStock} katta in stock)
                           </option>
                         ))}
                         <option value="__ADD_STOCK__">
@@ -492,7 +492,7 @@ export default function NewInvoicePage() {
 
                     <div className="col-span-4 sm:col-span-2">
                       <label className="block text-[10px] font-semibold uppercase text-ledger-muted mb-1">
-                        Bags
+                        Katta
                       </label>
                       <input
                         type="number"
@@ -509,7 +509,7 @@ export default function NewInvoicePage() {
 
                     <div className="col-span-5 sm:col-span-3">
                       <label className="block text-[10px] font-semibold uppercase text-ledger-muted mb-1">
-                        Rate (₹/bag)
+                        Rate (₹/katta)
                       </label>
                       <input
                         type="number"
@@ -543,7 +543,7 @@ export default function NewInvoicePage() {
                   {prod && (
                     <div className="flex items-center justify-between text-[11px] text-ledger-secondary">
                       <span>
-                        {prod.brand} · {prod.bagWeightKg}kg/bag
+                        {prod.brand} · {prod.bagWeightKg}kg/pack
                       </span>
                       <Badge
                         tone={
@@ -552,7 +552,7 @@ export default function NewInvoicePage() {
                             : "green"
                         }
                       >
-                        Stock: {prod.currentStock} bags
+                        Stock: {prod.currentStock} katta
                       </Badge>
                     </div>
                   )}

@@ -12,7 +12,6 @@ import {
   Wallet,
   Plus,
   ReceiptIndianRupee,
-  IndianRupee,
   Wheat,
   Instagram,
   Check,
@@ -21,7 +20,6 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
-import { PaymentModal } from "@/components/ledger/PaymentModal";
 import { QuickExpenseModal } from "@/components/expenses/QuickExpenseModal";
 import { useToast } from "@/components/ui/ToastProvider";
 
@@ -52,7 +50,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { showToast } = useToast();
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
-  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [expenseModalOpen, setExpenseModalOpen] = useState(false);
 
   const [shopProfile, setShopProfile] =
@@ -314,7 +311,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 : "bg-white/15 text-white"
                 }`}
             >
-              Mill In
+              Factory
             </Link>
             <Link
               href="/expenses"
@@ -454,17 +451,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             type="button"
             onClick={() => {
               setQuickSheetOpen(false);
-              setPaymentModalOpen(true);
+              router.push("/retail");
             }}
             className="flex flex-col items-start gap-2 rounded-2xl border border-ledger-border bg-ledger-elevated/60 p-4 text-left hover:bg-ledger-elevated transition-colors"
           >
             <div className="w-10 h-10 rounded-xl bg-ledger-ink text-white flex items-center justify-center">
-              <IndianRupee className="w-5 h-5" />
+              <Store className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-sm font-bold text-ledger-ink">Record Payment</p>
+              <p className="text-sm font-bold text-ledger-ink">Retail Sale</p>
               <p className="text-[11px] text-ledger-secondary">
-                Collect Udhaar or pay a supplier
+                Sell loose bags (5kg / 10kg drill-down)
               </p>
             </div>
           </button>
@@ -489,12 +486,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       </Modal>
-
-      <PaymentModal
-        open={paymentModalOpen}
-        onClose={() => setPaymentModalOpen(false)}
-        onSuccess={refreshPage}
-      />
 
       <QuickExpenseModal
         open={expenseModalOpen}

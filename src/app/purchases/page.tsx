@@ -10,6 +10,7 @@ import {
   PackagePlus,
   Trash2,
   Eye,
+  Edit3,
 } from "lucide-react";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -18,12 +19,16 @@ import {
   PurchaseDetailModal,
   PurchaseRecord,
 } from "@/components/purchases/PurchaseDetailModal";
+import { PurchaseEditModal } from "@/components/purchases/PurchaseEditModal";
 import { formatDateIN, formatINR } from "@/lib/money";
 
 export default function PurchasesPage() {
   const [purchases, setPurchases] = useState<PurchaseRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [previewPurchase, setPreviewPurchase] = useState<PurchaseRecord | null>(
+    null
+  );
+  const [purchaseToEdit, setPurchaseToEdit] = useState<PurchaseRecord | null>(
     null
   );
   const [purchaseToDelete, setPurchaseToDelete] =
@@ -59,7 +64,7 @@ export default function PurchasesPage() {
             Mill Stock Purchases
           </h1>
           <p className="text-xs text-ledger-secondary mt-0.5">
-            Incoming flour arrivals from mills with bill photos & stock updates
+            Same mill/supplier entries automatically merge — tap Edit anytime to adjust
           </p>
         </div>
         <Link
@@ -165,7 +170,7 @@ export default function PurchasesPage() {
                       {p.invoiceImageUrl ? (
                         <>
                           <ImageIcon className="w-3.5 h-3.5" />
-                          View Bill Photo
+                          View Bill
                         </>
                       ) : (
                         <>
@@ -173,6 +178,15 @@ export default function PurchasesPage() {
                           Details
                         </>
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPurchaseToEdit(p)}
+                      aria-label={`Edit purchase ${p.invoiceNumber || p.id}`}
+                      title="Edit purchase entry"
+                      className="inline-flex items-center justify-center rounded-xl border border-ledger-border bg-white p-1.5 text-ledger-ink hover:bg-ledger-elevated transition-colors"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
                     </button>
                     <button
                       type="button"
@@ -207,7 +221,7 @@ export default function PurchasesPage() {
                         {it.productName}
                       </span>
                       <span className="text-ledger-secondary">
-                        × {it.quantity} bags @ {formatINR(it.ratePaise)}
+                        × {it.quantity} katta @ {formatINR(it.ratePaise)}
                       </span>
                     </div>
                   ))}
@@ -228,10 +242,20 @@ export default function PurchasesPage() {
       <PurchaseDetailModal
         purchase={previewPurchase}
         onClose={() => setPreviewPurchase(null)}
+        onRequestEdit={(p) => {
+          setPreviewPurchase(null);
+          setPurchaseToEdit(p);
+        }}
         onRequestDelete={(p) => {
           setPreviewPurchase(null);
           setPurchaseToDelete(p);
         }}
+      />
+
+      <PurchaseEditModal
+        purchase={purchaseToEdit}
+        onClose={() => setPurchaseToEdit(null)}
+        onSaved={loadPurchases}
       />
 
       <DeletePurchaseConfirmModal

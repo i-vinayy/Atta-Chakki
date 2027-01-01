@@ -13,6 +13,8 @@ export async function runSchemaBootstrap(execSql: (sql: string) => Promise<void>
       bag_weight_kg INTEGER NOT NULL DEFAULT 50,
       unit_label TEXT NOT NULL DEFAULT '50kg Bag',
       current_stock INTEGER NOT NULL DEFAULT 0,
+      total_stock INTEGER NOT NULL DEFAULT 0,
+      loose_bags_sold INTEGER NOT NULL DEFAULT 0,
       purchase_price_paise INTEGER NOT NULL DEFAULT 0,
       selling_price_paise INTEGER NOT NULL DEFAULT 0,
       low_stock_threshold INTEGER NOT NULL DEFAULT 10,
@@ -76,6 +78,7 @@ export async function runSchemaBootstrap(execSql: (sql: string) => Promise<void>
       total_amount_paise INTEGER NOT NULL DEFAULT 0,
       paid_amount_paise INTEGER NOT NULL DEFAULT 0,
       payment_status TEXT NOT NULL DEFAULT 'UNPAID',
+      sale_type TEXT NOT NULL DEFAULT 'WHOLESALE',
       notes TEXT NOT NULL DEFAULT '',
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
@@ -87,6 +90,8 @@ export async function runSchemaBootstrap(execSql: (sql: string) => Promise<void>
       product_name TEXT NOT NULL,
       brand TEXT NOT NULL DEFAULT '',
       bag_weight_kg INTEGER NOT NULL DEFAULT 50,
+      unit_type TEXT NOT NULL DEFAULT 'KATTA',
+      bags_per_katta INTEGER NOT NULL DEFAULT 1,
       quantity INTEGER NOT NULL DEFAULT 0,
       rate_paise INTEGER NOT NULL DEFAULT 0,
       total_paise INTEGER NOT NULL DEFAULT 0
@@ -128,6 +133,23 @@ export async function runSchemaBootstrap(execSql: (sql: string) => Promise<void>
       migration_key TEXT PRIMARY KEY,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    -- Idempotent column upgrades for existing databases
+    ALTER TABLE products_atta_chakki
+      ADD COLUMN IF NOT EXISTS total_stock INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE products_atta_chakki
+      ADD COLUMN IF NOT EXISTS loose_bags_sold INTEGER NOT NULL DEFAULT 0;
+    UPDATE products_atta_chakki
+      SET total_stock = current_stock
+      WHERE total_stock = 0 AND current_stock > 0;
+
+    ALTER TABLE sales_invoices_atta_chakki
+      ADD COLUMN IF NOT EXISTS sale_type TEXT NOT NULL DEFAULT 'WHOLESALE';
+
+    ALTER TABLE invoice_items_atta_chakki
+      ADD COLUMN IF NOT EXISTS unit_type TEXT NOT NULL DEFAULT 'KATTA';
+    ALTER TABLE invoice_items_atta_chakki
+      ADD COLUMN IF NOT EXISTS bags_per_katta INTEGER NOT NULL DEFAULT 1;
   `);
 }
 

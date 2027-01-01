@@ -14,6 +14,8 @@ export const products = pgTable("products_atta_chakki", {
   bagWeightKg: integer("bag_weight_kg").notNull().default(50),
   unitLabel: text("unit_label").notNull().default("50kg Bag"),
   currentStock: integer("current_stock").notNull().default(0),
+  totalStock: integer("total_stock").notNull().default(0),
+  looseBagsSold: integer("loose_bags_sold").notNull().default(0),
   purchasePricePaise: integer("purchase_price_paise").notNull().default(0),
   sellingPricePaise: integer("selling_price_paise").notNull().default(0),
   lowStockThreshold: integer("low_stock_threshold").notNull().default(10),
@@ -81,6 +83,7 @@ export const salesInvoices = pgTable("sales_invoices_atta_chakki", {
   totalAmountPaise: integer("total_amount_paise").notNull().default(0),
   paidAmountPaise: integer("paid_amount_paise").notNull().default(0),
   paymentStatus: text("payment_status").notNull().default("UNPAID"), // 'PAID' | 'PARTIAL' | 'UNPAID'
+  saleType: text("sale_type").notNull().default("WHOLESALE"), // 'WHOLESALE' | 'RETAIL'
   notes: text("notes").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -96,6 +99,8 @@ export const invoiceItems = pgTable("invoice_items_atta_chakki", {
   productName: text("product_name").notNull(),
   brand: text("brand").notNull().default(""),
   bagWeightKg: integer("bag_weight_kg").notNull().default(50),
+  unitType: text("unit_type").notNull().default("KATTA"), // 'KATTA' | 'BAG'
+  bagsPerKatta: integer("bags_per_katta").notNull().default(1),
   quantity: integer("quantity").notNull().default(0),
   ratePaise: integer("rate_paise").notNull().default(0),
   totalPaise: integer("total_paise").notNull().default(0),
