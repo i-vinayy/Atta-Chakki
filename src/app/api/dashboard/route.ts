@@ -66,9 +66,28 @@ export async function GET() {
       (sum, e) => sum + e.amountPaise,
       0
     );
-    const totalExpensesPaise =
-      totalStockPurchasesPaise + totalOperationalExpensesPaise;
-    const netEarningsPaise = totalRevenuePaise - totalExpensesPaise;
+    // Total Expenses on dashboard reads operational cost only (excludes stock purchases)
+    const totalExpensesPaise = totalOperationalExpensesPaise;
+    const netEarningsPaise = totalRevenuePaise - totalOperationalExpensesPaise;
+
+    // Per-day (Today in IST Asia/Kolkata) stats
+    const istFormatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    const todayKey = istFormatter.format(new Date());
+    const todayRevenuePaise = allInvoices
+      .filter((inv) => istFormatter.format(new Date(inv.invoiceDate)) === todayKey)
+      .reduce((sum, inv) => sum + inv.totalAmountPaise, 0);
+    const todayCollectedPaise = allInvoices
+      .filter((inv) => istFormatter.format(new Date(inv.invoiceDate)) === todayKey)
+      .reduce((sum, inv) => sum + inv.paidAmountPaise, 0);
+    const todayExpensesPaise = allExpenses
+      .filter((e) => istFormatter.format(new Date(e.expenseDate)) === todayKey)
+      .reduce((sum, e) => sum + e.amountPaise, 0);
+    const todayNetEarningsPaise = todayRevenuePaise - todayExpensesPaise;
 
     const pendingReceivablesPaise = allParties
       .filter((p) => p.type === "CUSTOMER" && p.currentBalancePaise > 0)
@@ -93,35 +112,6 @@ export async function GET() {
       0
     );
 
-    // 7-day trend chart data
-    const chartMap = new Map<
-      string,
-      { day: string; sales: number; expenses: number }
-    >();
-    const today = new Date();
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(today.getTime() - i * 86_400_000);
-      const key = d.toISOString().slice(0, 10);
-      const label = d.toLocaleDateString("en-IN", { weekday: "short" });
-      chartMap.set(key, { day: label, sales: 0, expenses: 0 });
-    }
-
-    for (const inv of allInvoices) {
-      const key = new Date(inv.invoiceDate).toISOString().slice(0, 10);
-      const bucket = chartMap.get(key);
-      if (bucket) bucket.sales += Math.round(inv.totalAmountPaise / 100);
-    }
-    for (const pur of allPurchases) {
-      const key = new Date(pur.purchaseDate).toISOString().slice(0, 10);
-      const bucket = chartMap.get(key);
-      if (bucket) bucket.expenses += Math.round(pur.totalAmountPaise / 100);
-    }
-    for (const exp of allExpenses) {
-      const key = new Date(exp.expenseDate).toISOString().slice(0, 10);
-      const bucket = chartMap.get(key);
-      if (bucket) bucket.expenses += Math.round(exp.amountPaise / 100);
-    }
-
     return NextResponse.json({
       kpis: {
         totalRevenuePaise,
@@ -134,6 +124,11 @@ export async function GET() {
         totalOperationalExpensesPaise,
         totalExpensesPaise,
         netEarningsPaise,
+        todayRevenuePaise,
+        todayCollectedPaise,
+        todayExpensesPaise,
+        todayNetEarningsPaise,
+        operationalExpenseCount: allExpenses.length,
         pendingReceivablesPaise,
         pendingPayablesPaise,
         lowStockCount: lowStockProducts.length,
@@ -149,7 +144,6 @@ export async function GET() {
         .filter((p) => p.type === "CUSTOMER" && p.currentBalancePaise > 0)
         .sort((a, b) => b.currentBalancePaise - a.currentBalancePaise)
         .slice(0, 5),
-      chartSeries: Array.from(chartMap.values()),
     });
   } catch (error: any) {
     return NextResponse.json(
