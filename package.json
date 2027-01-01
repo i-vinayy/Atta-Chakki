@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test": "tsx --test src/db/bootstrap.test.ts src/lib/image-compress.test.ts src/lib/data-url.test.ts src/lib/purchase-delete.test.ts src/lib/invoice-delete.test.ts src/lib/supplier-and-ledger.test.ts src/lib/retail-and-merge.test.ts",
+    "test": "tsx --test src/db/bootstrap.test.ts src/lib/image-compress.test.ts src/lib/data-url.test.ts src/lib/purchase-delete.test.ts src/lib/invoice-delete.test.ts src/lib/supplier-and-ledger.test.ts src/lib/retail-and-merge.test.ts src/lib/statement.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
     "db:migrate": "drizzle-kit migrate",

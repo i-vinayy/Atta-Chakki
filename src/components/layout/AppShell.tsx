@@ -18,6 +18,7 @@ import {
   Store,
   Trash2,
   AlertTriangle,
+  ScrollText,
 } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { QuickExpenseModal } from "@/components/expenses/QuickExpenseModal";
@@ -28,6 +29,7 @@ const NAV_ITEMS = [
   { href: "/inventory", label: "Flour Stock", shortLabel: "Stock", icon: Package },
   { href: "/purchases", label: "Mill Purchases", shortLabel: "Stock In", icon: Truck },
   { href: "/invoices", label: "Sales Bills", shortLabel: "Bills", icon: FileText },
+  { href: "/statement", label: "Statement", shortLabel: "Stmt", icon: ScrollText },
   { href: "/ledger", label: "Khata Ledger", shortLabel: "Khata", icon: BookOpen },
   { href: "/expenses", label: "Expenses", shortLabel: "Spend", icon: Wallet },
 ];
