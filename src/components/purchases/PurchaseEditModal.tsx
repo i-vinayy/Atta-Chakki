@@ -23,6 +23,9 @@ interface EditItemDraft {
   bagWeightKg: string;
   quantity: string;
   rateRupees: string;
+  hasDamages: boolean;
+  damagedUnit: "KATTA" | "BAG";
+  damagedQuantity: string;
 }
 
 interface PurchaseEditModalProps {
@@ -78,6 +81,13 @@ export function PurchaseEditModal({
         bagWeightKg: String(it.bagWeightKg || 50),
         quantity: String(it.quantity || 1),
         rateRupees: String(paiseToRupees(it.ratePaise || 0)),
+        hasDamages: (it.damagedQuantity || 0) > 0,
+        damagedUnit:
+          String(it.damagedUnit || "KATTA").toUpperCase() === "BAG"
+            ? "BAG"
+            : "KATTA",
+        damagedQuantity:
+          (it.damagedQuantity || 0) > 0 ? String(it.damagedQuantity) : "",
       })
     );
     setItems(initialItems);
@@ -99,6 +109,9 @@ export function PurchaseEditModal({
         bagWeightKg: "50",
         quantity: "1",
         rateRupees: "",
+        hasDamages: false,
+        damagedUnit: "KATTA",
+        damagedQuantity: "",
       },
     ]);
   };
@@ -154,15 +167,22 @@ export function PurchaseEditModal({
           : r.productId !== "";
         return qty > 0 && hasProd;
       })
-      .map((r) => ({
-        productId: r.useCustomFlour ? null : Number(r.productId),
-        productName: r.useCustomFlour ? r.customName.trim() : undefined,
-        bagWeightKg: r.useCustomFlour
-          ? Math.max(1, Math.round(Number(r.bagWeightKg) || 50))
-          : undefined,
-        quantity: Math.round(Number(r.quantity)),
-        ratePaise: rupeesToPaise(r.rateRupees),
-      }));
+      .map((r) => {
+        const dmgQty = r.hasDamages
+          ? Math.max(0, Math.round(Number(r.damagedQuantity) || 0))
+          : 0;
+        return {
+          productId: r.useCustomFlour ? null : Number(r.productId),
+          productName: r.useCustomFlour ? r.customName.trim() : undefined,
+          bagWeightKg: r.useCustomFlour
+            ? Math.max(1, Math.round(Number(r.bagWeightKg) || 50))
+            : undefined,
+          quantity: Math.round(Number(r.quantity)),
+          damagedUnit: dmgQty > 0 ? r.damagedUnit : "KATTA",
+          damagedQuantity: dmgQty,
+          ratePaise: rupeesToPaise(r.rateRupees),
+        };
+      });
 
     if (!purchase.invoiceImageUrl && validItems.length === 0) {
       showToast({
@@ -327,110 +347,173 @@ export function PurchaseEditModal({
                 return (
                   <div
                     key={row.key}
-                    className="grid grid-cols-12 gap-2 items-end rounded-xl border border-ledger-borderLight bg-ledger-bg/50 p-2.5"
+                    className="rounded-xl border border-ledger-borderLight bg-ledger-bg/50 p-2.5 space-y-2"
                   >
-                    <div className="col-span-12 sm:col-span-5">
-                      <label className="block text-[10px] font-semibold uppercase text-ledger-muted mb-1">
-                        Flour Variety
-                      </label>
-                      {!row.useCustomFlour && products.length > 0 ? (
-                        <select
-                          value={row.productId}
-                          onChange={(e) => {
-                            if (e.target.value === "__CUSTOM__") {
-                              updateLine(row.key, {
-                                useCustomFlour: true,
-                                productId: "",
-                              });
-                            } else {
-                              updateLine(row.key, {
-                                productId: e.target.value
-                                  ? Number(e.target.value)
-                                  : "",
-                              });
-                            }
-                          }}
-                          className="w-full rounded-lg border border-ledger-border bg-white px-2 py-2 text-xs font-semibold"
+                    <div className="grid grid-cols-12 gap-2 items-end">
+                      <div className="col-span-12 sm:col-span-5">
+                        <label className="block text-[10px] font-semibold uppercase text-ledger-muted mb-1">
+                          Flour Variety
+                        </label>
+                        {!row.useCustomFlour && products.length > 0 ? (
+                          <select
+                            value={row.productId}
+                            onChange={(e) => {
+                              if (e.target.value === "__CUSTOM__") {
+                                updateLine(row.key, {
+                                  useCustomFlour: true,
+                                  productId: "",
+                                });
+                              } else {
+                                updateLine(row.key, {
+                                  productId: e.target.value
+                                    ? Number(e.target.value)
+                                    : "",
+                                });
+                              }
+                            }}
+                            className="w-full rounded-lg border border-ledger-border bg-white px-2 py-2 text-xs font-semibold"
+                          >
+                            <option value="">Select flour...</option>
+                            {products.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.bagWeightKg}kg)
+                              </option>
+                            ))}
+                            <option value="__CUSTOM__">+ Custom Flour</option>
+                          </select>
+                        ) : (
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              placeholder="Flour name"
+                              value={row.customName}
+                              onChange={(e) =>
+                                updateLine(row.key, {
+                                  customName: e.target.value,
+                                })
+                              }
+                              className="flex-1 min-w-0 rounded-lg border border-ledger-border bg-white px-2 py-2 text-xs font-semibold"
+                            />
+                            <input
+                              type="number"
+                              min="1"
+                              value={row.bagWeightKg}
+                              onChange={(e) =>
+                                updateLine(row.key, {
+                                  bagWeightKg: e.target.value,
+                                })
+                              }
+                              className="w-14 rounded-lg border border-ledger-border bg-white px-1.5 py-2 text-xs font-bold text-center"
+                              title="Weight (kg)"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="col-span-4 sm:col-span-2">
+                        <label className="block text-[10px] font-semibold uppercase text-ledger-muted mb-1">
+                          Katta
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={row.quantity}
+                          onChange={(e) =>
+                            updateLine(row.key, { quantity: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-ledger-border bg-white px-2 py-2 text-xs font-bold tabular-nums"
+                        />
+                      </div>
+
+                      <div className="col-span-5 sm:col-span-3">
+                        <label className="block text-[10px] font-semibold uppercase text-ledger-muted mb-1">
+                          Rate (₹/katta)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={row.rateRupees}
+                          onChange={(e) =>
+                            updateLine(row.key, { rateRupees: e.target.value })
+                          }
+                          className="w-full rounded-lg border border-ledger-border bg-white px-2 py-2 text-xs font-bold tabular-nums"
+                        />
+                      </div>
+
+                      <div className="col-span-3 sm:col-span-2 flex items-center justify-end gap-1 pb-1">
+                        <span className="text-[11px] font-extrabold tabular-nums text-ledger-ink">
+                          {formatINR(rowTotal)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeLine(row.key)}
+                          className="text-ledger-muted hover:text-ledger-terracotta p-1"
+                          aria-label="Remove item"
                         >
-                          <option value="">Select flour...</option>
-                          {products.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} ({p.bagWeightKg}kg)
-                            </option>
-                          ))}
-                          <option value="__CUSTOM__">+ Custom Flour</option>
-                        </select>
-                      ) : (
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            placeholder="Flour name"
-                            value={row.customName}
-                            onChange={(e) =>
-                              updateLine(row.key, {
-                                customName: e.target.value,
-                              })
-                            }
-                            className="flex-1 min-w-0 rounded-lg border border-ledger-border bg-white px-2 py-2 text-xs font-semibold"
-                          />
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-ledger-borderLight/60">
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={row.hasDamages}
+                          onChange={(e) =>
+                            updateLine(row.key, {
+                              hasDamages: e.target.checked,
+                              damagedQuantity: e.target.checked
+                                ? row.damagedQuantity || "1"
+                                : "",
+                            })
+                          }
+                          className="w-3.5 h-3.5 rounded accent-ledger-terracotta"
+                        />
+                        <span className="text-[11px] font-bold text-ledger-ink">
+                          Damages
+                        </span>
+                      </label>
+
+                      {row.hasDamages && (
+                        <>
+                          <div className="inline-flex rounded-md border border-ledger-terracotta/30 bg-white p-0.5">
+                            {(["KATTA", "BAG"] as const).map((unit) => (
+                              <button
+                                key={unit}
+                                type="button"
+                                onClick={() =>
+                                  updateLine(row.key, { damagedUnit: unit })
+                                }
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  row.damagedUnit === unit
+                                    ? "bg-ledger-terracotta text-white"
+                                    : "text-ledger-secondary"
+                                }`}
+                              >
+                                {unit === "KATTA" ? "Katta" : "Bag"}
+                              </button>
+                            ))}
+                          </div>
                           <input
                             type="number"
                             min="1"
-                            value={row.bagWeightKg}
+                            value={row.damagedQuantity}
                             onChange={(e) =>
                               updateLine(row.key, {
-                                bagWeightKg: e.target.value,
+                                damagedQuantity: e.target.value,
                               })
                             }
-                            className="w-14 rounded-lg border border-ledger-border bg-white px-1.5 py-2 text-xs font-bold text-center"
-                            title="Weight (kg)"
+                            className="w-16 rounded-md border border-ledger-terracotta/40 bg-white px-2 py-1 text-xs font-bold tabular-nums text-center"
+                            placeholder="Qty"
                           />
-                        </div>
+                          <span className="text-[10px] text-ledger-terracotta font-semibold">
+                            {row.damagedUnit === "KATTA"
+                              ? "katta → loose (5/10kg) or unsellable"
+                              : "bags unsellable"}
+                          </span>
+                        </>
                       )}
-                    </div>
-
-                    <div className="col-span-4 sm:col-span-2">
-                      <label className="block text-[10px] font-semibold uppercase text-ledger-muted mb-1">
-                        Katta
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={row.quantity}
-                        onChange={(e) =>
-                          updateLine(row.key, { quantity: e.target.value })
-                        }
-                        className="w-full rounded-lg border border-ledger-border bg-white px-2 py-2 text-xs font-bold tabular-nums"
-                      />
-                    </div>
-
-                    <div className="col-span-5 sm:col-span-3">
-                      <label className="block text-[10px] font-semibold uppercase text-ledger-muted mb-1">
-                        Rate (₹/katta)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={row.rateRupees}
-                        onChange={(e) =>
-                          updateLine(row.key, { rateRupees: e.target.value })
-                        }
-                        className="w-full rounded-lg border border-ledger-border bg-white px-2 py-2 text-xs font-bold tabular-nums"
-                      />
-                    </div>
-
-                    <div className="col-span-3 sm:col-span-2 flex items-center justify-end gap-1 pb-1">
-                      <span className="text-[11px] font-extrabold tabular-nums text-ledger-ink">
-                        {formatINR(rowTotal)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => removeLine(row.key)}
-                        className="text-ledger-muted hover:text-ledger-terracotta p-1"
-                        aria-label="Remove item"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
                   </div>
                 );

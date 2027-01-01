@@ -330,6 +330,15 @@ export default function DashboardPage() {
           {data.stockOverview.map((prod) => {
             const isOut = prod.currentStock <= 0;
             const isLow = prod.currentStock <= prod.lowStockThreshold;
+            const perKatta = getBagsPerKatta(prod.bagWeightKg);
+            const totalStock = Math.max(
+              prod.currentStock,
+              prod.totalStock || prod.currentStock
+            );
+            const looseAvail = prod.looseBagsAvailable || 0;
+            const looseSold = prod.looseBagsSold || 0;
+            const dmgKatta = prod.damagedKatta || 0;
+            const dmgBags = prod.damagedBags || 0;
             return (
               <div
                 key={prod.id}
@@ -354,18 +363,45 @@ export default function DashboardPage() {
                 </div>
                 <p className="text-[11px] text-ledger-secondary mt-0.5">
                   {prod.brand} · {prod.bagWeightKg}kg
+                  {perKatta > 1 ? ` (${perKatta}/katta)` : ""}
                 </p>
                 <div className="flex items-baseline justify-between mt-2">
-                  <span className="text-lg font-extrabold tabular-nums text-ledger-ink">
-                    {prod.currentStock}{" "}
+                  <span className="text-base font-extrabold tabular-nums text-ledger-ink">
+                    {prod.currentStock}
+                    <span className="text-xs font-semibold text-ledger-secondary">
+                      /{totalStock}
+                    </span>{" "}
                     <span className="text-[11px] font-medium text-ledger-secondary">
-                      bags
+                      katta
                     </span>
                   </span>
                   <span className="text-xs font-bold tabular-nums text-ledger-teal">
                     {formatINR(prod.sellingPricePaise)}
                   </span>
                 </div>
+                {looseAvail > 0 && (
+                  <p className="text-[10px] font-semibold text-ledger-teal mt-1">
+                    Loose ready: {looseAvail} bags
+                  </p>
+                )}
+                {perKatta > 1 && looseSold > 0 && (
+                  <p className="text-[10px] font-semibold text-ledger-gold mt-0.5">
+                    Loose sold: {looseSold}/{perKatta} bags
+                  </p>
+                )}
+                {(dmgKatta > 0 || dmgBags > 0) && (
+                  <p className="text-[10px] font-bold text-ledger-terracotta mt-0.5">
+                    {dmgKatta > 0 && perKatta > 1
+                      ? `Dmg Katta→Loose: ${dmgKatta}`
+                      : dmgKatta > 0
+                        ? `Unsellable: ${dmgKatta} katta`
+                        : ""}
+                    {dmgKatta > 0 && dmgBags > 0 ? " · " : ""}
+                    {dmgBags > 0
+                      ? `Unsellable: ${dmgBags} ${dmgBags === 1 ? "bag" : "bags"}`
+                      : ""}
+                  </p>
+                )}
               </div>
             );
           })}

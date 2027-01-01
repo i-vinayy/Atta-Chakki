@@ -16,6 +16,9 @@ export const products = pgTable("products_atta_chakki", {
   currentStock: integer("current_stock").notNull().default(0),
   totalStock: integer("total_stock").notNull().default(0),
   looseBagsSold: integer("loose_bags_sold").notNull().default(0),
+  looseBagsAvailable: integer("loose_bags_available").notNull().default(0),
+  damagedKatta: integer("damaged_katta").notNull().default(0),
+  damagedBags: integer("damaged_bags").notNull().default(0),
   purchasePricePaise: integer("purchase_price_paise").notNull().default(0),
   sellingPricePaise: integer("selling_price_paise").notNull().default(0),
   lowStockThreshold: integer("low_stock_threshold").notNull().default(10),
@@ -66,6 +69,8 @@ export const purchaseItems = pgTable("purchase_items_atta_chakki", {
   productName: text("product_name").notNull(),
   bagWeightKg: integer("bag_weight_kg").notNull().default(50),
   quantity: integer("quantity").notNull().default(0),
+  damagedUnit: text("damaged_unit").notNull().default("KATTA"), // 'KATTA' | 'BAG'
+  damagedQuantity: integer("damaged_quantity").notNull().default(0),
   ratePaise: integer("rate_paise").notNull().default(0),
   totalPaise: integer("total_paise").notNull().default(0),
 });

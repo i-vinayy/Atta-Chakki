@@ -31,6 +31,9 @@ interface Product {
   currentStock: number;
   totalStock?: number;
   looseBagsSold?: number;
+  looseBagsAvailable?: number;
+  damagedKatta?: number;
+  damagedBags?: number;
   sellingPricePaise: number;
 }
 
@@ -460,11 +463,14 @@ export default function RetailSalePage() {
                 const totalBagsAvail = getTotalAvailableBags(
                   prod.currentStock,
                   prod.bagWeightKg,
-                  prod.looseBagsSold || 0
+                  prod.looseBagsSold || 0,
+                  prod.damagedBags || 0,
+                  prod.looseBagsAvailable || 0
                 );
                 const deduction = applyRetailBagDeduction({
                   currentStockKatta: prod.currentStock,
                   looseBagsSold: prevLoose,
+                  looseBagsAvailable: prod.looseBagsAvailable || 0,
                   bagWeightKg: prod.bagWeightKg,
                   bagsSold: qty,
                 });
@@ -499,12 +505,17 @@ export default function RetailSalePage() {
                           const bagsTotal = getTotalAvailableBags(
                             p.currentStock,
                             p.bagWeightKg,
-                            p.looseBagsSold || 0
+                            p.looseBagsSold || 0,
+                            p.damagedBags || 0,
+                            p.looseBagsAvailable || 0
                           );
                           return (
                             <option key={p.id} value={p.id}>
                               {p.name} ({p.currentStock} katta
-                              {pk > 1 ? ` · ${bagsTotal} bags` : ""})
+                              {pk > 1 || (p.looseBagsAvailable || 0) > 0
+                                ? ` · ${bagsTotal} sellable bags`
+                                : ""}
+                              )
                             </option>
                           );
                         })}
@@ -567,7 +578,15 @@ export default function RetailSalePage() {
                         {prod.bagWeightKg}kg ·{" "}
                         {preview.perKatta > 1 ? (
                           <>
-                            <strong>1 katta = {preview.perKatta} bags</strong> ·{" "}
+                            <strong>1 katta = {preview.perKatta} bags</strong>
+                            {preview.deduction.usedFromLoose > 0 && (
+                              <span className="text-ledger-teal font-semibold">
+                                {" "}
+                                · Uses {preview.deduction.usedFromLoose} loose
+                                bag(s) first
+                              </span>
+                            )}{" "}
+                            ·{" "}
                             {preview.deduction.kattaDeducted > 0 ? (
                               <span className="text-ledger-terracotta font-semibold">
                                 Deducts {preview.deduction.kattaDeducted} katta →{" "}
@@ -578,10 +597,10 @@ export default function RetailSalePage() {
                               </span>
                             ) : (
                               <span className="text-ledger-teal font-semibold">
-                                Under {preview.perKatta} bags — katta stays{" "}
-                                {prod.currentStock} (
-                                {preview.deduction.nextLooseBagsSold}/
-                                {preview.perKatta} loose sold)
+                                Katta stays {prod.currentStock}
+                                {preview.deduction.nextLooseBagsSold > 0
+                                  ? ` (${preview.deduction.nextLooseBagsSold}/${preview.perKatta} loose sold)`
+                                  : ""}
                               </span>
                             )}
                           </>
