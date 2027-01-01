@@ -24,6 +24,10 @@ export async function PATCH(
       updates.unitLabel = String(body.unitLabel).trim();
     if (body.currentStock !== undefined)
       updates.currentStock = Math.max(0, Math.round(Number(body.currentStock)));
+    if (body.totalStock !== undefined)
+      updates.totalStock = Math.max(0, Math.round(Number(body.totalStock)));
+    if (body.looseBagsSold !== undefined)
+      updates.looseBagsSold = Math.max(0, Math.round(Number(body.looseBagsSold)));
     if (body.purchasePricePaise !== undefined)
       updates.purchasePricePaise = Math.max(
         0,
@@ -42,6 +46,15 @@ export async function PATCH(
     if (body.isActive !== undefined) updates.isActive = Boolean(body.isActive);
 
     const db = await getDb();
+    if (updates.currentStock !== undefined && updates.totalStock === undefined) {
+      const [existing] = await db
+        .select()
+        .from(products)
+        .where(eq(products.id, productId));
+      if (existing && updates.currentStock > (existing.totalStock || 0)) {
+        updates.totalStock = updates.currentStock;
+      }
+    }
     const [updated] = await db
       .update(products)
       .set(updates)

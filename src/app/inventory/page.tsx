@@ -16,6 +16,8 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/ToastProvider";
 import { formatINR, paiseToRupees, rupeesToPaise } from "@/lib/money";
 
+import { getBagsPerKatta } from "@/lib/units";
+
 interface Product {
   id: number;
   name: string;
@@ -23,6 +25,8 @@ interface Product {
   bagWeightKg: number;
   unitLabel: string;
   currentStock: number;
+  totalStock?: number;
+  looseBagsSold?: number;
   purchasePricePaise: number;
   sellingPricePaise: number;
   lowStockThreshold: number;
@@ -47,6 +51,7 @@ export default function InventoryPage() {
     bagWeightKg: "50",
     unitLabel: "50kg Katta",
     currentStock: "0",
+    totalStock: "0",
     purchasePrice: "",
     sellingPrice: "",
     lowStockThreshold: "15",
@@ -73,12 +78,14 @@ export default function InventoryPage() {
 
   const openEditModal = (p: Product) => {
     setEditing(p);
+    const total = Math.max(p.currentStock, p.totalStock || p.currentStock);
     setForm({
       name: p.name,
       brand: p.brand,
       bagWeightKg: String(p.bagWeightKg),
       unitLabel: p.unitLabel,
       currentStock: String(p.currentStock),
+      totalStock: String(total),
       purchasePrice: String(paiseToRupees(p.purchasePricePaise)),
       sellingPrice: String(paiseToRupees(p.sellingPricePaise)),
       lowStockThreshold: String(p.lowStockThreshold),
@@ -91,13 +98,19 @@ export default function InventoryPage() {
     if (!form.name.trim()) return;
     setSubmitting(true);
     try {
+      const curStock = Math.max(0, Math.round(Number(form.currentStock) || 0));
+      const totStock = Math.max(
+        curStock,
+        Math.round(Number(form.totalStock) || curStock)
+      );
       const payload = {
         name: form.name.trim(),
         brand: form.brand.trim() || "Mill Fresh",
         bagWeightKg: Number(form.bagWeightKg) || 50,
         unitLabel:
-          form.unitLabel.trim() || `${Number(form.bagWeightKg) || 50}kg Bag`,
-        currentStock: Number(form.currentStock) || 0,
+          form.unitLabel.trim() || `${Number(form.bagWeightKg) || 50}kg Katta`,
+        currentStock: curStock,
+        totalStock: totStock,
         purchasePricePaise: rupeesToPaise(form.purchasePrice),
         sellingPricePaise: rupeesToPaise(form.sellingPrice),
         lowStockThreshold: Number(form.lowStockThreshold) || 10,
@@ -116,7 +129,7 @@ export default function InventoryPage() {
 
       showToast({
         title: editing ? "Flour Variety Updated" : "Flour Variety Added",
-        description: `${payload.name} (${payload.currentStock} bags)`,
+        description: `${payload.name} (${payload.currentStock}/${payload.totalStock} katta)`,
       });
       setModalOpen(false);
       loadProducts();
@@ -196,7 +209,7 @@ export default function InventoryPage() {
             Total Godown Stock
           </p>
           <p className="text-xl font-extrabold tabular-nums text-ledger-ink mt-1">
-            {stats.totalBags} <span className="text-xs font-semibold">bags</span>
+            {stats.totalBags} <span className="text-xs font-semibold">katta</span>
           </p>
           <p className="text-[11px] text-ledger-secondary mt-0.5">
             {(stats.totalWeightKg / 100).toFixed(1)} Quintals total
@@ -232,7 +245,7 @@ export default function InventoryPage() {
             {stats.outCount}
           </p>
           <p className="text-[11px] text-ledger-secondary mt-0.5">
-            0 bags remaining
+            0 katta remaining
           </p>
         </Card>
       </div>
@@ -295,6 +308,12 @@ export default function InventoryPage() {
             const isOut = p.currentStock <= 0;
             const isLow = p.currentStock <= p.lowStockThreshold;
             const margin = p.sellingPricePaise - p.purchasePricePaise;
+            const totalStock = Math.max(
+              p.currentStock,
+              p.totalStock || p.currentStock
+            );
+            const perKatta = getBagsPerKatta(p.bagWeightKg);
+            const looseSold = p.looseBagsSold || 0;
             return (
               <Card key={p.id} className="p-4 flex flex-col justify-between">
                 <div className="flex items-start justify-between gap-3">
@@ -318,7 +337,8 @@ export default function InventoryPage() {
                       </Badge>
                     </div>
                     <p className="text-xs text-ledger-secondary mt-0.5">
-                      {p.brand} · {p.unitLabel} ({p.bagWeightKg} kg)
+                      {p.brand} · {p.unitLabel} ({p.bagWeightKg} kg
+                      {perKatta > 1 ? ` · ${perKatta} bags/katta` : ""})
                     </p>
                   </div>
 
@@ -335,7 +355,7 @@ export default function InventoryPage() {
                 <div className="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-ledger-borderLight">
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-ledger-muted">
-                      Available
+                      Current / Total
                     </p>
                     <p
                       className={`text-lg font-extrabold tabular-nums ${
@@ -346,11 +366,19 @@ export default function InventoryPage() {
                           : "text-ledger-ink"
                       }`}
                     >
-                      {p.currentStock}{" "}
+                      {p.currentStock}
+                      <span className="text-xs font-semibold text-ledger-secondary">
+                        /{totalStock}
+                      </span>{" "}
                       <span className="text-[11px] font-medium text-ledger-secondary">
-                        bags
+                        katta
                       </span>
                     </p>
+                    {perKatta > 1 && looseSold > 0 && (
+                      <p className="text-[10px] font-semibold text-ledger-gold">
+                        Loose sold: {looseSold}/{perKatta} bags
+                      </p>
+                    )}
                   </div>
                   <div>
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-ledger-muted">
@@ -365,7 +393,7 @@ export default function InventoryPage() {
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-ledger-muted">
-                      Margin/Bag
+                      Margin/Katta
                     </p>
                     <p className="text-xs font-bold tabular-nums text-ledger-green mt-1">
                       +{formatINR(margin)}
@@ -383,7 +411,7 @@ export default function InventoryPage() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? `Edit ${editing.name}` : "Add New Flour Variety"}
-        subtitle="Set bag weight, purchase cost, wholesale rate & low-stock alert"
+        subtitle="Set pack weight, purchase cost, wholesale rate & low-stock alert"
       >
         <form onSubmit={handleSave} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -428,12 +456,13 @@ export default function InventoryPage() {
                     unitLabel:
                       e.target.value === "100"
                         ? "1 Quintal"
-                        : `${e.target.value}kg Bag`,
+                        : `${e.target.value}kg Katta`,
                   })
                 }
                 className="w-full rounded-xl border border-ledger-border bg-white px-3.5 py-2.5 text-sm font-medium"
               >
-                <option value="10">10 kg Pack</option>
+                <option value="5">5 kg (6 bags / katta)</option>
+                <option value="10">10 kg (3 bags / katta)</option>
                 <option value="25">25 kg Katta</option>
                 <option value="35">35 kg Sack</option>
                 <option value="50">50 kg Katta</option>
@@ -458,7 +487,7 @@ export default function InventoryPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-ledger-secondary mb-1">
-                Purchase Rate (₹/bag)
+                Purchase Rate (₹/katta)
               </label>
               <input
                 type="number"
@@ -475,7 +504,7 @@ export default function InventoryPage() {
             </div>
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-ledger-secondary mb-1">
-                Wholesale Rate (₹/bag)
+                Wholesale Rate (₹/katta)
               </label>
               <input
                 type="number"
@@ -492,10 +521,10 @@ export default function InventoryPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-3 gap-2.5">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-ledger-secondary mb-1">
-                Current Stock (Bags)
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-ledger-secondary mb-1">
+                Current (Katta)
               </label>
               <input
                 type="number"
@@ -504,12 +533,26 @@ export default function InventoryPage() {
                 onChange={(e) =>
                   setForm({ ...form, currentStock: e.target.value })
                 }
-                className="w-full rounded-xl border border-ledger-border bg-white px-3.5 py-2.5 text-sm font-bold tabular-nums"
+                className="w-full rounded-xl border border-ledger-border bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-ledger-secondary mb-1">
-                Low-Stock Alert At
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-ledger-secondary mb-1">
+                Total (Katta)
+              </label>
+              <input
+                type="number"
+                inputMode="numeric"
+                value={form.totalStock}
+                onChange={(e) =>
+                  setForm({ ...form, totalStock: e.target.value })
+                }
+                className="w-full rounded-xl border border-ledger-border bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-ledger-secondary mb-1">
+                Low Alert At
               </label>
               <input
                 type="number"
@@ -518,7 +561,7 @@ export default function InventoryPage() {
                 onChange={(e) =>
                   setForm({ ...form, lowStockThreshold: e.target.value })
                 }
-                className="w-full rounded-xl border border-ledger-border bg-white px-3.5 py-2.5 text-sm font-bold tabular-nums"
+                className="w-full rounded-xl border border-ledger-border bg-white px-3 py-2.5 text-sm font-bold tabular-nums"
               />
             </div>
           </div>

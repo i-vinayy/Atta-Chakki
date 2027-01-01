@@ -6,12 +6,18 @@ import {
   products,
   salesInvoices,
 } from "@/db/schema";
+import {
+  applyRetailBagDeduction,
+  getBagsPerKatta,
+  isRetailInvoice,
+} from "./units";
 
 export interface InvoiceLineInput {
   productId?: number | null;
   productName?: string;
   brand?: string;
   bagWeightKg?: number;
+  unitType?: "KATTA" | "BAG";
   quantity: number;
   ratePaise: number;
 }
@@ -23,6 +29,8 @@ export interface CreateSalesInvoiceInput {
   customerAddress?: string;
   invoiceNumber?: string;
   invoiceDate?: Date | string;
+  saleType?: "WHOLESALE" | "RETAIL";
+  isWalkIn?: boolean;
   items?: InvoiceLineInput[];
   discountPaise?: number;
   includePreviousBalance?: boolean;
@@ -33,9 +41,15 @@ export interface CreateSalesInvoiceInput {
 }
 
 /**
- * Generates a wholesale sales invoice for either an existing Small Shop
- * or a newly entered Small Shop (deduplicating case-insensitively), decrements
- * flour stock, and updates the shop's Small Shops Khata account & balance.
+ * Generates a wholesale (katta) or retail (bag) sales invoice.
+ *
+ * - Wholesale invoices deduct `quantity` katta directly from `products.currentStock`.
+ * - Retail invoices deduct in individual bags using the conversion rule:
+ *   5kg: 6 bags = 1 katta, 10kg: 3 bags = 1 katta, others: 1 bag = 1 katta.
+ *   Selling fewer than a full katta keeps `currentStock` unchanged and tracks
+ *   pending loose bags on `products.looseBagsSold`.
+ * - Walk-in retail bills keep `partyId = null` while still recording into
+ *   `sales_invoices_atta_chakki` so Dashboard Total Earnings stays in sync.
  */
 export async function createSalesInvoiceEntry(
   db: any,
@@ -46,6 +60,11 @@ export async function createSalesInvoiceEntry(
     throw new Error("Add at least one flour item to generate an invoice");
   }
 
+  const saleType: "WHOLESALE" | "RETAIL" = isRetailInvoice(body.saleType)
+    ? "RETAIL"
+    : "WHOLESALE";
+  const isWalkIn = saleType === "RETAIL" && Boolean(body.isWalkIn);
+
   const invoiceDate = body.invoiceDate
     ? new Date(body.invoiceDate)
     : new Date();
@@ -54,14 +73,20 @@ export async function createSalesInvoiceEntry(
   }
 
   return db.transaction(async (tx: any) => {
-    let partyId: number | null = body.partyId ? Number(body.partyId) : null;
+    let partyId: number | null = isWalkIn
+      ? null
+      : body.partyId
+        ? Number(body.partyId)
+        : null;
     let customerName = String(body.customerName || "").trim();
     let customerPhone = String(body.customerPhone || "").trim();
     const customerAddress = String(body.customerAddress || "").trim();
     let previousBalancePaise = 0;
     let currentPartyBalance = 0;
 
-    if (partyId) {
+    if (isWalkIn) {
+      customerName = customerName || "Walk-in Customer";
+    } else if (partyId) {
       const [existingCustomer] = await tx
         .select()
         .from(parties)
@@ -138,6 +163,8 @@ export async function createSalesInvoiceEntry(
       productName: string;
       brand: string;
       bagWeightKg: number;
+      unitType: "KATTA" | "BAG";
+      bagsPerKatta: number;
       quantity: number;
       ratePaise: number;
       totalPaise: number;
@@ -151,6 +178,9 @@ export async function createSalesInvoiceEntry(
       let productName = String(item.productName || "").trim();
       let brand = String(item.brand || "").trim();
       let bagWeightKg = Number(item.bagWeightKg) || 50;
+      const unitType: "KATTA" | "BAG" =
+        saleType === "RETAIL" || item.unitType === "BAG" ? "BAG" : "KATTA";
+      let bagsPerKatta = getBagsPerKatta(bagWeightKg);
       const prodId = item.productId ? Number(item.productId) : null;
 
       if (prodId) {
@@ -162,14 +192,33 @@ export async function createSalesInvoiceEntry(
           productName = productName || prod.name;
           brand = brand || prod.brand;
           bagWeightKg = prod.bagWeightKg;
-          const nextStock = Math.max(0, prod.currentStock - qty);
-          await tx
-            .update(products)
-            .set({
-              currentStock: nextStock,
-              updatedAt: new Date(),
-            })
-            .where(eq(products.id, prod.id));
+          bagsPerKatta = getBagsPerKatta(prod.bagWeightKg);
+
+          if (unitType === "BAG") {
+            const deduction = applyRetailBagDeduction({
+              currentStockKatta: prod.currentStock,
+              looseBagsSold: prod.looseBagsSold || 0,
+              bagWeightKg: prod.bagWeightKg,
+              bagsSold: qty,
+            });
+            await tx
+              .update(products)
+              .set({
+                currentStock: deduction.nextStockKatta,
+                looseBagsSold: deduction.nextLooseBagsSold,
+                updatedAt: new Date(),
+              })
+              .where(eq(products.id, prod.id));
+          } else {
+            const nextStock = Math.max(0, prod.currentStock - qty);
+            await tx
+              .update(products)
+              .set({
+                currentStock: nextStock,
+                updatedAt: new Date(),
+              })
+              .where(eq(products.id, prod.id));
+          }
         }
       }
 
@@ -180,6 +229,8 @@ export async function createSalesInvoiceEntry(
         productName: productName || "Wheat Flour",
         brand,
         bagWeightKg,
+        unitType,
+        bagsPerKatta,
         quantity: qty,
         ratePaise: rate,
         totalPaise: lineTotal,
@@ -203,6 +254,9 @@ export async function createSalesInvoiceEntry(
     if (body.paymentStatus === "PAID" && paidAmountPaise === 0) {
       paidAmountPaise = totalAmountPaise;
     }
+    if (isWalkIn && !body.paymentStatus) {
+      paidAmountPaise = totalAmountPaise;
+    }
     if (paidAmountPaise > totalAmountPaise) {
       paidAmountPaise = totalAmountPaise;
     }
@@ -211,16 +265,17 @@ export async function createSalesInvoiceEntry(
       paidAmountPaise >= totalAmountPaise
         ? "PAID"
         : paidAmountPaise > 0
-        ? "PARTIAL"
-        : "UNPAID";
+          ? "PARTIAL"
+          : "UNPAID";
 
     const [{ maxId }] = await tx
       .select({ maxId: sql<number>`coalesce(max(${salesInvoices.id}), 0)` })
       .from(salesInvoices);
     const seq = Number(maxId) + 101;
+    const prefix = saleType === "RETAIL" ? "RET" : "INV";
     const invoiceNumber =
       String(body.invoiceNumber || "").trim() ||
-      `INV-${invoiceDate.getFullYear()}-${seq}`;
+      `${prefix}-${invoiceDate.getFullYear()}-${seq}`;
 
     const [invoice] = await tx
       .insert(salesInvoices)
@@ -236,6 +291,7 @@ export async function createSalesInvoiceEntry(
         totalAmountPaise,
         paidAmountPaise,
         paymentStatus,
+        saleType,
         notes: String(body.notes || "").trim(),
       })
       .returning();
@@ -279,4 +335,3 @@ export async function createSalesInvoiceEntry(
     return { ...invoice, items: insertedItems };
   });
 }
-

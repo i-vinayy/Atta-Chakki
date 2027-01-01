@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   AlertTriangle,
   Download,
+  Edit3,
   ExternalLink,
   PackagePlus,
   Trash2,
@@ -16,6 +17,7 @@ import { formatDateIN, formatINR } from "@/lib/money";
 
 export interface PurchaseItemRecord {
   id: number;
+  productId?: number | null;
   productName: string;
   bagWeightKg: number;
   quantity: number;
@@ -46,16 +48,18 @@ function getStatusTone(status: string): "green" | "gold" | "terracotta" {
 interface PurchaseDetailModalProps {
   purchase: PurchaseRecord | null;
   onClose: () => void;
+  onRequestEdit?: (purchase: PurchaseRecord) => void;
   onRequestDelete?: (purchase: PurchaseRecord) => void;
 }
 
 /**
  * Displays complete mill purchase details (bill totals, flour items, notes,
- * attached photo with safe full-image link/download, and delete action).
+ * attached photo with safe full-image link/download, and edit/delete actions).
  */
 export function PurchaseDetailModal({
   purchase,
   onClose,
+  onRequestEdit,
   onRequestDelete,
 }: PurchaseDetailModalProps) {
   const items = purchase?.items || [];
@@ -117,7 +121,7 @@ export function PurchaseDetailModal({
                           {it.productName}
                         </p>
                         <p className="text-[11px] text-ledger-secondary">
-                          {it.bagWeightKg}kg · {it.quantity} bags @{" "}
+                          {it.bagWeightKg}kg · {it.quantity} katta @{" "}
                           {formatINR(it.ratePaise)}
                         </p>
                       </div>
@@ -176,18 +180,28 @@ export function PurchaseDetailModal({
           )}
 
           <div className="flex items-center justify-between gap-3 pt-2 border-t border-ledger-borderLight">
-            {onRequestDelete ? (
-              <button
-                type="button"
-                onClick={() => onRequestDelete(purchase)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-ledger-terracotta/35 bg-ledger-terracottaLight/70 hover:bg-ledger-terracotta hover:text-white px-3.5 py-2 text-xs font-bold text-ledger-terracotta transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete Purchase
-              </button>
-            ) : (
-              <span />
-            )}
+            <div className="flex items-center gap-2">
+              {onRequestEdit && (
+                <button
+                  type="button"
+                  onClick={() => onRequestEdit(purchase)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-ledger-teal/35 bg-ledger-tealLight hover:bg-ledger-teal hover:text-white px-3.5 py-2 text-xs font-bold text-ledger-teal transition-colors"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  Edit Entry
+                </button>
+              )}
+              {onRequestDelete && (
+                <button
+                  type="button"
+                  onClick={() => onRequestDelete(purchase)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-ledger-terracotta/35 bg-ledger-terracottaLight/70 hover:bg-ledger-terracotta hover:text-white px-3.5 py-2 text-xs font-bold text-ledger-terracotta transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete
+                </button>
+              )}
+            </div>
 
             <button
               type="button"

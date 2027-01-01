@@ -39,10 +39,21 @@ export async function GET() {
         .limit(8),
     ]);
 
-    const totalRevenuePaise = allInvoices.reduce(
+    const wholesaleInvoices = allInvoices.filter(
+      (inv) => (inv.saleType || "WHOLESALE").toUpperCase() !== "RETAIL"
+    );
+    const retailInvoices = allInvoices.filter(
+      (inv) => (inv.saleType || "WHOLESALE").toUpperCase() === "RETAIL"
+    );
+    const wholesaleRevenuePaise = wholesaleInvoices.reduce(
       (sum, inv) => sum + inv.totalAmountPaise,
       0
     );
+    const retailRevenuePaise = retailInvoices.reduce(
+      (sum, inv) => sum + inv.totalAmountPaise,
+      0
+    );
+    const totalRevenuePaise = wholesaleRevenuePaise + retailRevenuePaise;
     const totalCollectedPaise = allInvoices.reduce(
       (sum, inv) => sum + inv.paidAmountPaise,
       0
@@ -114,6 +125,10 @@ export async function GET() {
     return NextResponse.json({
       kpis: {
         totalRevenuePaise,
+        wholesaleRevenuePaise,
+        retailRevenuePaise,
+        wholesaleCount: wholesaleInvoices.length,
+        retailCount: retailInvoices.length,
         totalCollectedPaise,
         totalStockPurchasesPaise,
         totalOperationalExpensesPaise,

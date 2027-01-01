@@ -6,6 +6,7 @@ import {
   products,
   salesInvoices,
 } from "@/db/schema";
+import { reverseRetailBagDeduction } from "./units";
 
 export interface DeletedInvoiceSummary {
   id: number;
@@ -18,10 +19,10 @@ export interface DeletedInvoiceSummary {
 }
 
 /**
- * Deletes a sales invoice inside a single transaction while restoring
- * deducted flour stock back to inventory, removing linked upfront invoice
- * payments, and adjusting the customer's Small Shops Khata balance
- * (preserving standalone LEDGER payments).
+ * Deletes a sales invoice (wholesale or retail) inside a single transaction
+ * while restoring deducted flour stock (katta or loose retail bags) back to
+ * inventory, removing linked upfront invoice payments, and adjusting the
+ * customer's Small Shops Khata balance (preserving standalone LEDGER payments).
  */
 export async function deleteSalesInvoiceEntry(
   db: any,
@@ -42,17 +43,27 @@ export async function deleteSalesInvoiceEntry(
       .from(invoiceItems)
       .where(eq(invoiceItems.invoiceId, invoiceId));
 
-    const qtyByProduct = new Map<number, number>();
+    const restoreByProduct = new Map<
+      number,
+      { katta: number; retailBags: number; bagWeightKg: number }
+    >();
     for (const item of items) {
       if (item.productId && item.quantity > 0) {
-        qtyByProduct.set(
-          item.productId,
-          (qtyByProduct.get(item.productId) || 0) + item.quantity
-        );
+        const entry = restoreByProduct.get(item.productId) || {
+          katta: 0,
+          retailBags: 0,
+          bagWeightKg: item.bagWeightKg,
+        };
+        if (item.unitType === "BAG") {
+          entry.retailBags += item.quantity;
+        } else {
+          entry.katta += item.quantity;
+        }
+        restoreByProduct.set(item.productId, entry);
       }
     }
 
-    const productIds = Array.from(qtyByProduct.keys());
+    const productIds = Array.from(restoreByProduct.keys());
     if (productIds.length > 0) {
       const affectedProducts = await tx
         .select()
@@ -60,11 +71,28 @@ export async function deleteSalesInvoiceEntry(
         .where(inArray(products.id, productIds));
 
       for (const prod of affectedProducts) {
-        const restoreQty = qtyByProduct.get(prod.id) || 0;
+        const restore = restoreByProduct.get(prod.id);
+        if (!restore) continue;
+
+        let nextStock = prod.currentStock + restore.katta;
+        let nextLoose = prod.looseBagsSold || 0;
+
+        if (restore.retailBags > 0) {
+          const reversed = reverseRetailBagDeduction({
+            currentStockKatta: nextStock,
+            looseBagsSold: nextLoose,
+            bagWeightKg: prod.bagWeightKg,
+            bagsToRestore: restore.retailBags,
+          });
+          nextStock = reversed.nextStockKatta;
+          nextLoose = reversed.nextLooseBagsSold;
+        }
+
         await tx
           .update(products)
           .set({
-            currentStock: prod.currentStock + restoreQty,
+            currentStock: nextStock,
+            looseBagsSold: nextLoose,
             updatedAt: new Date(),
           })
           .where(eq(products.id, prod.id));
@@ -133,4 +161,3 @@ export async function deleteSalesInvoiceEntry(
     };
   });
 }
-

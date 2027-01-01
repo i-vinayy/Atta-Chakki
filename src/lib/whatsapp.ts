@@ -29,9 +29,11 @@ export interface WhatsAppInvoicePayload {
   customerName: string;
   customerPhone: string;
   invoiceDate: string | Date;
+  saleType?: string;
   items: {
     productName: string;
     quantity: number;
+    unitType?: string;
     ratePaise: number;
     totalPaise: number;
   }[];
@@ -47,19 +49,26 @@ export interface WhatsAppInvoicePayload {
 export function buildWhatsAppInvoiceText(p: WhatsAppInvoicePayload): string {
   const balanceDue = Math.max(0, p.totalAmountPaise - p.paidAmountPaise);
   const shopName = p.businessName?.trim() || BUSINESS_INFO.name;
+  const isRetail = String(p.saleType || "WHOLESALE").toUpperCase() === "RETAIL";
   const lines = [
     `*${shopName}*`,
-    `🧾 *Wholesale Tax / Supply Bill*`,
+    isRetail ? `🧾 *Retail Bill*` : `🧾 *Wholesale Tax / Supply Bill*`,
     `━━━━━━━━━━━━━━━━━━`,
-    `*Shop:* ${p.customerName}`,
+    `*${isRetail ? "Customer" : "Shop"}:* ${p.customerName}`,
     `*Invoice #:* ${p.invoiceNumber}`,
     `*Date:* ${formatDateIN(p.invoiceDate)}`,
     ``,
     `*Items:*`,
-    ...p.items.map(
-      (item, idx) =>
-        `${idx + 1}. ${item.productName} × ${item.quantity} @ ${formatINR(item.ratePaise)} = *${formatINR(item.totalPaise)}*`
-    ),
+    ...p.items.map((item, idx) => {
+      const unitLabel =
+        String(item.unitType || (isRetail ? "BAG" : "KATTA")).toUpperCase() ===
+        "BAG"
+          ? item.quantity === 1
+            ? "bag"
+            : "bags"
+          : "katta";
+      return `${idx + 1}. ${item.productName} × ${item.quantity} ${unitLabel} @ ${formatINR(item.ratePaise)} = *${formatINR(item.totalPaise)}*`;
+    }),
     `━━━━━━━━━━━━━━━━━━`,
   ];
 

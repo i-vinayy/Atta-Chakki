@@ -41,12 +41,15 @@ interface InvoiceDetail {
   totalAmountPaise: number;
   paidAmountPaise: number;
   paymentStatus: string;
+  saleType?: string;
   notes: string;
   items: {
     id: number;
     productName: string;
     brand: string;
     bagWeightKg: number;
+    unitType?: string;
+    bagsPerKatta?: number;
     quantity: number;
     ratePaise: number;
     totalPaise: number;
@@ -127,12 +130,16 @@ export default function InvoiceDetailPage() {
   const originUrl =
     typeof window !== "undefined" ? window.location.origin : undefined;
 
+  const isRetail =
+    String(invoice.saleType || "WHOLESALE").toUpperCase() === "RETAIL";
+
   const waText = buildWhatsAppInvoiceText({
     invoiceId: invoice.id,
     invoiceNumber: invoice.invoiceNumber,
     customerName: invoice.customerName,
     customerPhone: invoice.customerPhone,
     invoiceDate: invoice.invoiceDate,
+    saleType: invoice.saleType,
     items: invoice.items,
     subtotalPaise: invoice.subtotalPaise,
     discountPaise: invoice.discountPaise,
@@ -221,7 +228,7 @@ export default function InvoiceDetailPage() {
     invoice.totalAmountPaise - invoice.paidAmountPaise
   );
 
-  const totalBags = invoice.items.reduce((s, it) => s + it.quantity, 0);
+  const totalUnits = invoice.items.reduce((s, it) => s + it.quantity, 0);
   const totalKg = invoice.items.reduce(
     (s, it) => s + it.quantity * it.bagWeightKg,
     0
@@ -337,7 +344,7 @@ export default function InvoiceDetailPage() {
 
           <div className="sm:text-right">
             <p className="text-[11px] font-bold uppercase tracking-widest text-[#8C887C]">
-              Wholesale Supply Bill
+              {isRetail ? "Retail Bill" : "Wholesale Supply Bill"}
             </p>
             <p className="text-lg font-extrabold text-[#1D4ED8]">
               {invoice.invoiceNumber}
@@ -352,7 +359,7 @@ export default function InvoiceDetailPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-4 border-b border-[#E8E1D3]">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C887C]">
-              Billed To Shop
+              {isRetail ? "Customer" : "Billed To Shop"}
             </p>
             <p className="text-base font-bold text-[#161B18]">
               {invoice.customerName}
@@ -379,8 +386,11 @@ export default function InvoiceDetailPage() {
               STATUS: {invoice.paymentStatus}
             </Badge>
             <p className="text-xs text-[#5C5950] mt-1.5">
-              Total Load: <strong>{totalBags} bags</strong> ({totalKg} kg /{" "}
-              {(totalKg / 100).toFixed(2)} Qtl)
+              Total Load:{" "}
+              <strong>
+                {totalUnits} {isRetail ? "bags" : "katta"}
+              </strong>{" "}
+              ({totalKg} kg / {(totalKg / 100).toFixed(2)} Qtl)
             </p>
           </div>
         </div>
@@ -392,7 +402,9 @@ export default function InvoiceDetailPage() {
               <tr className="border-b border-[#DCD4C5] text-[11px] font-bold uppercase tracking-wider text-[#5C5950]">
                 <th className="py-2 pr-2">#</th>
                 <th className="py-2 pr-2">Flour Variety</th>
-                <th className="py-2 px-2 text-right">Qty (Bags)</th>
+                <th className="py-2 px-2 text-right">
+                  Qty ({isRetail ? "Bags" : "Katta"})
+                </th>
                 <th className="py-2 px-2 text-right">Rate</th>
                 <th className="py-2 pl-2 text-right">Amount</th>
               </tr>
@@ -409,7 +421,8 @@ export default function InvoiceDetailPage() {
                     </p>
                     <p className="text-[11px] text-[#5C5950]">
                       {item.brand ? `${item.brand} · ` : ""}
-                      {item.bagWeightKg} kg/bag
+                      {item.bagWeightKg} kg/
+                      {item.unitType === "BAG" || isRetail ? "bag" : "katta"}
                     </p>
                   </td>
                   <td className="py-3 px-2 text-right font-semibold tabular-nums">

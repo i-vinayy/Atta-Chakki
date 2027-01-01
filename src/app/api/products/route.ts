@@ -28,6 +28,10 @@ export async function POST(req: NextRequest) {
     const unitLabel =
       String(body.unitLabel || "").trim() || `${bagWeightKg}kg Bag`;
     const currentStock = Math.max(0, Math.round(Number(body.currentStock) || 0));
+    const totalStock = Math.max(
+      currentStock,
+      Math.round(Number(body.totalStock ?? currentStock) || 0)
+    );
     const purchasePricePaise = Math.max(
       0,
       Math.round(Number(body.purchasePricePaise) || 0)
@@ -57,6 +61,8 @@ export async function POST(req: NextRequest) {
         bagWeightKg,
         unitLabel,
         currentStock,
+        totalStock,
+        looseBagsSold: 0,
         purchasePricePaise,
         sellingPricePaise,
         lowStockThreshold,

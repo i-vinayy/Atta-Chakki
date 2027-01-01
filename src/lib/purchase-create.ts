@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { parties, payments, products, purchaseItems, purchases } from "@/db/schema";
 import { isOwnBusinessSupplier } from "./supplier";
 
@@ -7,6 +7,7 @@ export interface PurchaseLineInput {
   productName?: string;
   brand?: string;
   bagWeightKg?: number;
+  initialStock?: number;
   quantity: number;
   ratePaise: number;
 }
@@ -29,10 +30,13 @@ export interface CreatePurchaseInput {
 }
 
 /**
- * Records an incoming flour stock purchase.
- * If the supplier name relates to "Jain" (our own chakki/enterprise), stock is
- * added without creating or crediting a Flour Mills Payable vendor in Khata.
- * Any external supplier adds the unpaid bill amount to Flour Mills Payables.
+ * Records an incoming flour stock purchase (in katta).
+ * - If a purchase entry already exists for the same mill/supplier name
+ *   (case-insensitive, trimmed), the new items & totals are merged/added into
+ *   that existing purchase entry instead of creating a duplicate entry.
+ * - If the supplier name relates to "Jain" (our own chakki/enterprise), stock is
+ *   added without creating or crediting a Flour Mills Payable vendor in Khata.
+ * - Both `currentStock` and `totalStock` are incremented when adding stock.
  */
 export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
   const invoiceImageUrl = body.invoiceImageUrl
@@ -66,7 +70,7 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
     );
   }
 
-  const entryMode =
+  const incomingEntryMode =
     invoiceImageUrl && rawItems.length > 0
       ? "BOTH"
       : invoiceImageUrl
@@ -146,7 +150,7 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
       0
     );
 
-    const totalAmountPaise =
+    const addedTotalPaise =
       rawItems.length > 0 && body.totalAmountPaise === undefined
         ? itemsTotalPaise
         : Math.max(
@@ -155,45 +159,125 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
           );
 
     const paymentStatusInput = String(body.paymentStatus || "UNPAID");
-    let paidAmountPaise = Math.max(
+    let addedPaidPaise = Math.max(
       0,
       Math.round(Number(body.paidAmountPaise) || 0)
     );
 
-    if (paymentStatusInput === "PAID" && paidAmountPaise === 0) {
-      paidAmountPaise = totalAmountPaise;
+    if (paymentStatusInput === "PAID" && addedPaidPaise === 0) {
+      addedPaidPaise = addedTotalPaise;
     }
-    if (paidAmountPaise > totalAmountPaise) {
-      paidAmountPaise = totalAmountPaise;
+    if (addedPaidPaise > addedTotalPaise) {
+      addedPaidPaise = addedTotalPaise;
     }
 
-    const paymentStatus =
-      totalAmountPaise === 0
-        ? paymentStatusInput
-        : paidAmountPaise >= totalAmountPaise
-        ? "PAID"
-        : paidAmountPaise > 0
-        ? "PARTIAL"
-        : "UNPAID";
+    // Check if an entry already exists for the same mill/supplier name
+    const [existingPurchase] = await tx
+      .select()
+      .from(purchases)
+      .where(sql`LOWER(TRIM(${purchases.supplierName})) = LOWER(${supplierName})`)
+      .orderBy(desc(purchases.purchaseDate), desc(purchases.id))
+      .limit(1);
 
-    const [purchase] = await tx
-      .insert(purchases)
-      .values({
-        partyId,
-        supplierName,
-        invoiceNumber:
-          invoiceNumber || `PUR-${Date.now().toString().slice(-6)}`,
-        purchaseDate,
-        entryMode,
-        invoiceImageUrl,
-        totalAmountPaise,
-        paidAmountPaise,
-        paymentStatus,
-        notes,
-      })
-      .returning();
+    let purchase: typeof purchases.$inferSelect;
+    let merged = false;
 
-    const insertedItems = [];
+    if (existingPurchase) {
+      merged = true;
+      const nextTotalPaise = existingPurchase.totalAmountPaise + addedTotalPaise;
+      const nextPaidPaise = Math.min(
+        nextTotalPaise,
+        existingPurchase.paidAmountPaise + addedPaidPaise
+      );
+      const nextPaymentStatus =
+        nextTotalPaise === 0
+          ? paymentStatusInput
+          : nextPaidPaise >= nextTotalPaise
+            ? "PAID"
+            : nextPaidPaise > 0
+              ? "PARTIAL"
+              : "UNPAID";
+
+      const mergedInvoiceNumber = (() => {
+        const cur = String(existingPurchase.invoiceNumber || "").trim();
+        if (!invoiceNumber) return cur;
+        if (!cur) return invoiceNumber;
+        const parts = cur.split(",").map((s) => s.trim().toLowerCase());
+        if (parts.includes(invoiceNumber.toLowerCase())) return cur;
+        return `${cur}, ${invoiceNumber}`;
+      })();
+
+      const mergedNotes = (() => {
+        const cur = String(existingPurchase.notes || "").trim();
+        if (!notes) return cur;
+        if (!cur) return notes;
+        if (cur === notes) return cur;
+        return `${cur} | ${notes}`;
+      })();
+
+      const existingDate = new Date(existingPurchase.purchaseDate);
+      const nextDate = purchaseDate > existingDate ? purchaseDate : existingDate;
+      const nextImageUrl = invoiceImageUrl || existingPurchase.invoiceImageUrl;
+      const nextEntryMode =
+        nextImageUrl &&
+        (rawItems.length > 0 || existingPurchase.entryMode !== "IMAGE")
+          ? "BOTH"
+          : nextImageUrl
+            ? "IMAGE"
+            : existingPurchase.entryMode || incomingEntryMode;
+
+      const [updated] = await tx
+        .update(purchases)
+        .set({
+          partyId: existingPurchase.partyId ?? partyId,
+          invoiceNumber: mergedInvoiceNumber,
+          purchaseDate: nextDate,
+          entryMode: nextEntryMode,
+          invoiceImageUrl: nextImageUrl,
+          totalAmountPaise: nextTotalPaise,
+          paidAmountPaise: nextPaidPaise,
+          paymentStatus: nextPaymentStatus,
+          notes: mergedNotes,
+        })
+        .where(eq(purchases.id, existingPurchase.id))
+        .returning();
+      purchase = updated;
+    } else {
+      const paymentStatus =
+        addedTotalPaise === 0
+          ? paymentStatusInput
+          : addedPaidPaise >= addedTotalPaise
+            ? "PAID"
+            : addedPaidPaise > 0
+              ? "PARTIAL"
+              : "UNPAID";
+
+      const [created] = await tx
+        .insert(purchases)
+        .values({
+          partyId,
+          supplierName,
+          invoiceNumber:
+            invoiceNumber || `PUR-${Date.now().toString().slice(-6)}`,
+          purchaseDate,
+          entryMode: incomingEntryMode,
+          invoiceImageUrl,
+          totalAmountPaise: addedTotalPaise,
+          paidAmountPaise: addedPaidPaise,
+          paymentStatus,
+          notes,
+        })
+        .returning();
+      purchase = created;
+    }
+
+    const existingPurchaseItems = merged
+      ? await tx
+          .select()
+          .from(purchaseItems)
+          .where(eq(purchaseItems.purchaseId, purchase.id))
+      : [];
+
     const createdProductsByKey = new Map<
       string,
       typeof products.$inferSelect
@@ -202,6 +286,7 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
     for (const item of rawItems) {
       const qty = Math.max(0, Math.round(Number(item.quantity) || 0));
       const rate = Math.max(0, Math.round(Number(item.ratePaise) || 0));
+      const initialStock = Math.max(0, Math.round(Number(item.initialStock) || 0));
       if (qty <= 0) continue;
 
       let productName = String(item.productName || "").trim();
@@ -217,10 +302,14 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
         if (prod) {
           productName = productName || prod.name;
           bagWeightKg = prod.bagWeightKg;
+          const nextCurrent = prod.currentStock + qty;
+          const prevTotal = Math.max(prod.totalStock || 0, prod.currentStock);
+          const nextTotal = prevTotal + qty;
           await tx
             .update(products)
             .set({
-              currentStock: prod.currentStock + qty,
+              currentStock: nextCurrent,
+              totalStock: nextTotal,
               purchasePricePaise: rate > 0 ? rate : prod.purchasePricePaise,
               updatedAt: new Date(),
             })
@@ -248,23 +337,36 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
         if (matchedProd) {
           prodId = matchedProd.id;
           productName = matchedProd.name;
-          await tx
+          const nextCurrent = matchedProd.currentStock + qty;
+          const prevTotal = Math.max(
+            matchedProd.totalStock || 0,
+            matchedProd.currentStock
+          );
+          const nextTotal = prevTotal + qty;
+          const [updatedProd] = await tx
             .update(products)
             .set({
-              currentStock: matchedProd.currentStock + qty,
-              purchasePricePaise: rate > 0 ? rate : matchedProd.purchasePricePaise,
+              currentStock: nextCurrent,
+              totalStock: nextTotal,
+              purchasePricePaise:
+                rate > 0 ? rate : matchedProd.purchasePricePaise,
               updatedAt: new Date(),
             })
-            .where(eq(products.id, matchedProd.id));
+            .where(eq(products.id, matchedProd.id))
+            .returning();
+          createdProductsByKey.set(key, updatedProd);
         } else {
+          const startingStock = initialStock + qty;
           const [newProd] = await tx
             .insert(products)
             .values({
               name: productName,
               brand,
               bagWeightKg,
-              unitLabel: `${bagWeightKg}kg Bag`,
-              currentStock: qty,
+              unitLabel: `${bagWeightKg}kg Katta`,
+              currentStock: startingStock,
+              totalStock: startingStock,
+              looseBagsSold: 0,
               purchasePricePaise: rate,
               sellingPricePaise: rate,
               lowStockThreshold: 10,
@@ -276,24 +378,53 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
         }
       }
 
-      const [pItem] = await tx
-        .insert(purchaseItems)
-        .values({
-          purchaseId: purchase.id,
-          productId: prodId,
-          productName: productName || "Wheat Flour",
-          bagWeightKg,
-          quantity: qty,
-          ratePaise: rate,
-          totalPaise: qty * rate,
-        })
-        .returning();
-      insertedItems.push(pItem);
+      // Merge matching item row (same product & same rate) when merging into an existing mill entry
+      const matchingRow = merged
+        ? existingPurchaseItems.find(
+            (row: typeof purchaseItems.$inferSelect) =>
+              ((prodId && row.productId === prodId) ||
+                row.productName.trim().toLowerCase() ===
+                  (productName || "Wheat Flour").toLowerCase()) &&
+              row.bagWeightKg === bagWeightKg &&
+              row.ratePaise === rate
+          )
+        : undefined;
+
+      if (matchingRow) {
+        const nextQty = matchingRow.quantity + qty;
+        const nextLineTotal = matchingRow.totalPaise + qty * rate;
+        const [updatedRow] = await tx
+          .update(purchaseItems)
+          .set({
+            quantity: nextQty,
+            totalPaise: nextLineTotal,
+          })
+          .where(eq(purchaseItems.id, matchingRow.id))
+          .returning();
+        const idx = existingPurchaseItems.findIndex(
+          (r: typeof purchaseItems.$inferSelect) => r.id === matchingRow.id
+        );
+        if (idx >= 0) existingPurchaseItems[idx] = updatedRow;
+      } else {
+        const [pItem] = await tx
+          .insert(purchaseItems)
+          .values({
+            purchaseId: purchase.id,
+            productId: prodId,
+            productName: productName || "Wheat Flour",
+            bagWeightKg,
+            quantity: qty,
+            ratePaise: rate,
+            totalPaise: qty * rate,
+          })
+          .returning();
+        existingPurchaseItems.push(pItem);
+      }
     }
 
     // Update external vendor balance & log upfront payment if paid
     if (partyId && !ownSupplier) {
-      const unpaidDelta = totalAmountPaise - paidAmountPaise;
+      const unpaidDelta = addedTotalPaise - addedPaidPaise;
       await tx
         .update(parties)
         .set({
@@ -303,21 +434,25 @@ export async function createPurchaseEntry(db: any, body: CreatePurchaseInput) {
         })
         .where(eq(parties.id, partyId));
 
-      if (paidAmountPaise > 0) {
+      if (addedPaidPaise > 0) {
         await tx.insert(payments).values({
           partyId,
           direction: "OUT",
-          amountPaise: paidAmountPaise,
+          amountPaise: addedPaidPaise,
           paymentMode: String(body.paymentMode || "BANK_TRANSFER"),
           paymentDate: purchaseDate,
           referenceType: "PURCHASE",
           referenceId: purchase.id,
-          notes: `Payment on purchase ${purchase.invoiceNumber}`,
+          notes: `Payment on purchase ${invoiceNumber || purchase.invoiceNumber}`,
         });
       }
     }
 
-    return { ...purchase, items: insertedItems };
+    const finalItems = await tx
+      .select()
+      .from(purchaseItems)
+      .where(eq(purchaseItems.purchaseId, purchase.id));
+
+    return { ...purchase, items: finalItems, merged };
   });
 }
-
